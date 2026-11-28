@@ -9,6 +9,9 @@ import { AuditService } from '../../src/audit/audit-service.js';
 import type { AuthorizationService } from '../../src/authorization/authorization-service.js';
 import { AppError } from '../../src/shared/errors/api/app-error.js';
 import type { User } from '../../src/user/user.js';
+import { createTestCursorCodec } from '../helpers/test-cursor-codec.js';
+
+const CURSOR_CODEC = createTestCursorCodec();
 
 const NOW = new Date('2026-08-09T12:00:00.000Z');
 const USER: User = {
@@ -34,7 +37,7 @@ describe('AuditService', () => {
     vi.setSystemTime(NOW);
     authorizationService = mock<AuthorizationService>();
     repository = mock<AuditRepository>();
-    service = new AuditService(authorizationService, repository);
+    service = new AuditService(authorizationService, repository, CURSOR_CODEC);
   });
 
   afterEach(() => {
@@ -99,7 +102,7 @@ describe('AuditService', () => {
       hasMore: true,
     });
     expect(result.page.nextCursor).not.toBeNull();
-    expect(decodeAuditEventListCursor(result.page.nextCursor!)).toStrictEqual({
+    expect(decodeAuditEventListCursor(result.page.nextCursor!, CURSOR_CODEC)).toStrictEqual({
       v: 1,
       search: 'report',
       occurredAt: '2026-08-09T10:00:00.000Z',
@@ -108,12 +111,15 @@ describe('AuditService', () => {
   });
 
   it('decodes a matching cursor before querying the repository', async () => {
-    const cursor = encodeAuditEventListCursor({
-      v: 1,
-      search: null,
-      occurredAt: '2026-08-08T10:00:00.000Z',
-      auditEventId: 20,
-    });
+    const cursor = encodeAuditEventListCursor(
+      {
+        v: 1,
+        search: null,
+        occurredAt: '2026-08-08T10:00:00.000Z',
+        auditEventId: 20,
+      },
+      CURSOR_CODEC,
+    );
     repository.listEvents.mockResolvedValue([]);
 
     const result = await service.listEvents(USER, {
@@ -142,12 +148,15 @@ describe('AuditService', () => {
   });
 
   it('rejects a cursor issued for another search before querying the repository', async () => {
-    const cursor = encodeAuditEventListCursor({
-      v: 1,
-      search: 'report',
-      occurredAt: '2026-08-08T10:00:00.000Z',
-      auditEventId: 20,
-    });
+    const cursor = encodeAuditEventListCursor(
+      {
+        v: 1,
+        search: 'report',
+        occurredAt: '2026-08-08T10:00:00.000Z',
+        auditEventId: 20,
+      },
+      CURSOR_CODEC,
+    );
 
     await expect(
       service.listEvents(USER, {

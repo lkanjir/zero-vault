@@ -1,6 +1,8 @@
 import z from 'zod';
+import type { CursorCodec } from '../shared/cursor/cursor-codec.js';
 import { normalizedEmailSchema } from '../shared/validation/normalized-email-schema.js';
-import { AppError } from '../shared/errors/api/app-error.js';
+
+const FILE_GRANT_LIST_CURSOR_SCOPE = 'file-grant-list';
 
 const fileGrantListCursorSchema = z.object({
   v: z.literal(1),
@@ -11,17 +13,10 @@ const fileGrantListCursorSchema = z.object({
 
 export type FileGrantListCursor = z.infer<typeof fileGrantListCursorSchema>;
 
-export function encodeFileGrantListCursor(cursor: FileGrantListCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf-8').toString('base64url');
+export function encodeFileGrantListCursor(cursor: FileGrantListCursor, codec: CursorCodec): string {
+  return codec.encode(FILE_GRANT_LIST_CURSOR_SCOPE, cursor);
 }
 
-export function decodeFileGrantListCursor(value: string): FileGrantListCursor {
-  try {
-    const decoded = Buffer.from(value, 'base64url').toString('utf-8');
-    const cursor: unknown = JSON.parse(decoded);
-
-    return fileGrantListCursorSchema.parse(cursor);
-  } catch (error) {
-    throw new AppError('invalid_cursor', { cause: error, context: { cursorLength: value.length } });
-  }
+export function decodeFileGrantListCursor(value: string, codec: CursorCodec): FileGrantListCursor {
+  return codec.decode(FILE_GRANT_LIST_CURSOR_SCOPE, value, fileGrantListCursorSchema);
 }

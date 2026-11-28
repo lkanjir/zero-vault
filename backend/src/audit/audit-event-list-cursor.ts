@@ -1,5 +1,7 @@
 import z from 'zod';
-import { AppError } from '../shared/errors/api/app-error.js';
+import type { CursorCodec } from '../shared/cursor/cursor-codec.js';
+
+const AUDIT_EVENT_LIST_CURSOR_SCOPE = 'audit-event-list';
 
 const auditEventListCursorSchema = z.object({
   v: z.literal(1),
@@ -10,17 +12,16 @@ const auditEventListCursorSchema = z.object({
 
 export type AuditEventListCursor = z.infer<typeof auditEventListCursorSchema>;
 
-export function encodeAuditEventListCursor(cursor: AuditEventListCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf-8').toString('base64url');
+export function encodeAuditEventListCursor(
+  cursor: AuditEventListCursor,
+  codec: CursorCodec,
+): string {
+  return codec.encode(AUDIT_EVENT_LIST_CURSOR_SCOPE, cursor);
 }
 
-export function decodeAuditEventListCursor(value: string): AuditEventListCursor {
-  try {
-    const decoded = Buffer.from(value, 'base64url').toString('utf-8');
-    const cursor: unknown = JSON.parse(decoded);
-
-    return auditEventListCursorSchema.parse(cursor);
-  } catch (error) {
-    throw new AppError('invalid_cursor', { cause: error });
-  }
+export function decodeAuditEventListCursor(
+  value: string,
+  codec: CursorCodec,
+): AuditEventListCursor {
+  return codec.decode(AUDIT_EVENT_LIST_CURSOR_SCOPE, value, auditEventListCursorSchema);
 }

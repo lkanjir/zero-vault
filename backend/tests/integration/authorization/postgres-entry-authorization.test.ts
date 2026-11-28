@@ -23,6 +23,7 @@ import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
 import { PostgresEntryRepository } from '../../../src/entry/postgres-entry-repository.js';
+import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
 
 const ISSUER = 'https://issuer.example.test/realms/zero-vault';
 const SHA256 = 'a'.repeat(64);
@@ -68,6 +69,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
       entryRepository,
       auditRepository,
       accessMapper,
+      createTestCursorCodec(),
     );
   });
 
@@ -193,6 +195,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
       entryRepository,
       failingAuditRepo,
       accessMapper,
+      createTestCursorCodec(),
     );
 
     await expect(

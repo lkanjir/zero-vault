@@ -23,6 +23,9 @@ import {
 } from '../../src/sharing/shared-file-list-cursor.js';
 import type { User } from '../../src/user/user.js';
 import { createFakeUnitOfWork } from '../helpers/fake-unit-of-work.js';
+import { createTestCursorCodec } from '../helpers/test-cursor-codec.js';
+
+const CURSOR_CODEC = createTestCursorCodec();
 
 const NOW = new Date('2026-08-01T10:00:00.000Z');
 const FILE_ID = '20000000-0000-4000-8000-000000000001';
@@ -66,6 +69,7 @@ describe('FileSharingService', () => {
       repository,
       auditRepository,
       new EntryAccessMapper(new AuthorizationPolicy()),
+      CURSOR_CODEC,
     );
 
     authorizationService.authorizeEntryByPublicId.mockResolvedValue({
@@ -316,12 +320,15 @@ describe('FileSharingService', () => {
   });
 
   it('overfetches and creates a resource-bound cursor for the next page', async () => {
-    const requestCursor = encodeFileGrantListCursor({
-      v: 1,
-      filePublicId: FILE_ID,
-      recipientEmail: 'before@example.com',
-      grantDbId: 5,
-    });
+    const requestCursor = encodeFileGrantListCursor(
+      {
+        v: 1,
+        filePublicId: FILE_ID,
+        recipientEmail: 'before@example.com',
+        grantDbId: 5,
+      },
+      CURSOR_CODEC,
+    );
     repository.listByFileId.mockResolvedValue([
       makeGrant({
         id: 10,
@@ -351,7 +358,7 @@ describe('FileSharingService', () => {
     expect(result.items.map((share) => share.recipientEmail)).toEqual(['first@example.com']);
     expect(result.page.hasMore).toBe(true);
     expect(result.page.nextCursor).not.toBeNull();
-    expect(decodeFileGrantListCursor(result.page.nextCursor!)).toStrictEqual({
+    expect(decodeFileGrantListCursor(result.page.nextCursor!, CURSOR_CODEC)).toStrictEqual({
       v: 1,
       filePublicId: FILE_ID,
       recipientEmail: 'first@example.com',
@@ -360,12 +367,15 @@ describe('FileSharingService', () => {
   });
 
   it('rejects a cursor issued for another file before authorization', async () => {
-    const cursor = encodeFileGrantListCursor({
-      v: 1,
-      filePublicId: OTHER_FILE_ID,
-      recipientEmail: 'recipient@example.com',
-      grantDbId: 10,
-    });
+    const cursor = encodeFileGrantListCursor(
+      {
+        v: 1,
+        filePublicId: OTHER_FILE_ID,
+        recipientEmail: 'recipient@example.com',
+        grantDbId: 10,
+      },
+      CURSOR_CODEC,
+    );
 
     await expect(
       service.listFileShares(USER, FILE_ID, {
@@ -674,11 +684,15 @@ describe('FileSharingService', () => {
   });
 
   it('overfetches shared files and encodes the last returned record in the next cursor', async () => {
-    const requestCursor = encodeSharedFileListCursor({
-      v: 1,
-      sortName: 'before.txt',
-      entryId: 40,
-    });
+    const requestCursor = encodeSharedFileListCursor(
+      {
+        v: 1,
+        sortName: 'before.txt',
+        entryId: 40,
+      },
+      CURSOR_CODEC,
+      'shared-with-me-list',
+    );
     repository.listSharedFiles.mockResolvedValue([
       makeSharedFileRecord({
         grant: {
@@ -734,11 +748,21 @@ describe('FileSharingService', () => {
     });
     expect(result.page.hasMore).toBe(true);
     expect(result.page.nextCursor).not.toBeNull();
-    expect(decodeSharedFileListCursor(result.page.nextCursor!)).toStrictEqual({
+    expect(
+      decodeSharedFileListCursor(result.page.nextCursor!, CURSOR_CODEC, 'shared-with-me-list'),
+    ).toStrictEqual({
       v: 1,
       sortName: 'shared file.txt',
       entryId: 42,
     });
+
+    // Reject replaying a shared-with-me cursor against shared-by-me
+    await expect(
+      service.listSharedByMeFiles(USER, {
+        cursor: result.page.nextCursor!,
+        limit: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_cursor' });
   });
 
   it('rejects an invalid shared-file cursor before querying the repository', async () => {

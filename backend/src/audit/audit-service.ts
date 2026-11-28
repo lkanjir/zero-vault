@@ -1,4 +1,5 @@
 import type { AuthorizationService } from '../authorization/authorization-service.js';
+import type { CursorCodec } from '../shared/cursor/cursor-codec.js';
 import { AppError } from '../shared/errors/api/app-error.js';
 import type { User } from '../user/user.js';
 import {
@@ -15,12 +16,14 @@ export class AuditService {
   constructor(
     private readonly authzService: AuthorizationService,
     private readonly auditRepository: AuditRepository,
+    private readonly cursorCodec: CursorCodec,
   ) {}
 
   async listEvents(user: User, request: ListAuditEventsRequest): Promise<AuditEventListResponse> {
     this.authorizeRead(user);
 
-    const cursor = request.cursor === null ? null : decodeAuditEventListCursor(request.cursor);
+    const cursor =
+      request.cursor === null ? null : decodeAuditEventListCursor(request.cursor, this.cursorCodec);
 
     if (cursor !== null && cursor.search !== request.search) {
       throw new AppError('invalid_cursor');
@@ -42,12 +45,15 @@ export class AuditService {
 
     const nextCursor =
       hasMore && lastRecord
-        ? encodeAuditEventListCursor({
-            v: 1,
-            search: request.search,
-            occurredAt: lastRecord.cursor.occurredAt.toISOString(),
-            auditEventId: lastRecord.cursor.auditEventId,
-          })
+        ? encodeAuditEventListCursor(
+            {
+              v: 1,
+              search: request.search,
+              occurredAt: lastRecord.cursor.occurredAt.toISOString(),
+              auditEventId: lastRecord.cursor.auditEventId,
+            },
+            this.cursorCodec,
+          )
         : null;
 
     return {

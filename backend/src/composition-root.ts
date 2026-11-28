@@ -25,9 +25,15 @@ import { FileSharingService } from './sharing/file-sharing-service.js';
 import { FileGrantMaintenanceService } from './sharing/file-grant-maintenance-service.js';
 import { PostgresAuditRepository } from './audit/postgres-audit-repository.js';
 import { AuditService } from './audit/audit-service.js';
-import type { FolderDownloadLimitsConfig, S3Config, UploadLimitsConfig } from './config.js';
+import type {
+  CursorConfig,
+  FolderDownloadLimitsConfig,
+  S3Config,
+  UploadLimitsConfig,
+} from './config.js';
 import type { Database } from './db/db-client.js';
 import { DrizzleUnitOfWork } from './db/unit-of-work.js';
+import { createCursorCodec } from './shared/cursor/cursor-codec.js';
 
 function createAuthorizationPrimitives(db: Database) {
   const authorizationContextResolver = new PostgresAuthorizationContextResolver(db);
@@ -49,6 +55,7 @@ function createAuthorizationPrimitives(db: Database) {
 export function createApiComposition(
   db: Database,
   s3Config: S3Config,
+  cursorConfig: CursorConfig,
   options: {
     readonly uploadLimits?: UploadLimitsConfig;
     readonly folderDownloadLimits?: FolderDownloadLimitsConfig;
@@ -57,9 +64,10 @@ export function createApiComposition(
   const unitOfWork = new DrizzleUnitOfWork(db);
   const { authorizationService, authzMapper, authorizer } = createAuthorizationPrimitives(db);
   const storage = new S3ObjectStorage(s3Config);
+  const cursorCodec = createCursorCodec(cursorConfig.secret);
 
   const auditRepository = new PostgresAuditRepository(db);
-  const auditService = new AuditService(authorizationService, auditRepository);
+  const auditService = new AuditService(authorizationService, auditRepository, cursorCodec);
 
   const userRepository = new PostgresUserRepository(db);
   const userService = new UserService(userRepository);
@@ -90,6 +98,7 @@ export function createApiComposition(
     entryRepository,
     auditRepository,
     authzMapper,
+    cursorCodec,
   );
 
   const folderDownloadRepository = new PostgresFolderDownloadRepository(db);
@@ -110,6 +119,7 @@ export function createApiComposition(
     grantRepository,
     auditRepository,
     authzMapper,
+    cursorCodec,
   );
 
   return {

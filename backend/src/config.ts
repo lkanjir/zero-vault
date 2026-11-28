@@ -8,6 +8,10 @@ const dbEnvSchema = z.object({
   DATABASE_URL: z.url().trim(),
 });
 
+const cursorEnvSchema = z.object({
+  CURSOR_SECRET: z.string().trim().min(32),
+});
+
 const redisEnvSchema = z.object({
   REDIS_URL: z
     .url()
@@ -188,6 +192,10 @@ export type DbConfig = {
   readonly connectionString: string;
 };
 
+export type CursorConfig = {
+  readonly secret: string;
+};
+
 export type RedisConfig = {
   readonly url: string;
 };
@@ -231,6 +239,7 @@ export type FolderDownloadLimitsConfig = {
 export type ApiConfig = {
   readonly db: DbConfig;
   readonly redis: RedisConfig;
+  readonly cursor: CursorConfig;
   readonly s3: S3Config;
   readonly oidc: OidcConfig;
   readonly http: HttpConfig;
@@ -268,6 +277,13 @@ export function loadRedisConfig(env: NodeJS.ProcessEnv = process.env): RedisConf
   const parsed = parseEnv(redisEnvSchema, env, 'Redis');
   return {
     url: parsed.REDIS_URL,
+  };
+}
+
+export function loadCursorConfig(env: NodeJS.ProcessEnv = process.env): CursorConfig {
+  const parsed = parseEnv(cursorEnvSchema, env, 'cursor');
+  return {
+    secret: parsed.CURSOR_SECRET,
   };
 }
 
@@ -333,6 +349,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   return {
     db: loadDbConfig(env),
     redis: loadRedisConfig(env),
+    cursor: loadCursorConfig(env),
     s3: loadS3Config(env),
     oidc: loadOidcConfig(env),
     http: loadHttpConfig(env),

@@ -17,6 +17,7 @@ import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { auditEvents, entries, fileGrants, files, users } from '../../../src/db/schema.js';
 import { FileSharingService } from '../../../src/sharing/file-sharing-service.js';
 import { PostgresFileGrantRepository } from '../../../src/sharing/postgres-file-grant-repository.js';
+import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
 
 const ISSUER = 'https://issuer.example.test/realms/zero-vault';
 const SHA256 = 'a'.repeat(64);
@@ -67,6 +68,7 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
       repository,
       auditRepository,
       accessMapper,
+      createTestCursorCodec(),
     );
   });
 
@@ -238,6 +240,7 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
       repository,
       failingAuditRepository,
       accessMapper,
+      createTestCursorCodec(),
     );
 
     await expect(

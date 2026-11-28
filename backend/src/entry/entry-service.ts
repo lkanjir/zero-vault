@@ -11,6 +11,7 @@ import {
   type CreateFolderRequestBody,
   type EnsureFolderTreeRequestBody,
 } from '../folder/validation-schemas.js';
+import type { CursorCodec } from '../shared/cursor/cursor-codec.js';
 import { AppError } from '../shared/errors/api/app-error.js';
 import type { User } from '../user/user.js';
 import type { EntryListResponse, EntryResponse } from './dto.js';
@@ -27,11 +28,12 @@ export class EntryService {
     private readonly entryRepository: EntryRepository,
     private readonly auditRepository: AuditRepository,
     private readonly accessMapper: EntryAccessMapper,
+    private readonly cursorCodec: CursorCodec,
   ) {}
 
   async listEntries(user: User, request: EntriesListRequest): Promise<EntryListResponse> {
     const projectedAt = new Date();
-    const cursor = request.cursor ? decodeCursor(request.cursor) : null;
+    const cursor = request.cursor ? decodeCursor(request.cursor, this.cursorCodec) : null;
 
     if (
       cursor &&
@@ -59,14 +61,17 @@ export class EntryService {
 
     const nextCursor =
       hasMore && lastEntry
-        ? encodeCursor({
-            v: 2,
-            parentId: request.parentId,
-            sort: request.sort,
-            kind: request.kind,
-            search: request.search,
-            ...lastEntry.cursor,
-          })
+        ? encodeCursor(
+            {
+              v: 2,
+              parentId: request.parentId,
+              sort: request.sort,
+              kind: request.kind,
+              search: request.search,
+              ...lastEntry.cursor,
+            },
+            this.cursorCodec,
+          )
         : null;
 
     return {

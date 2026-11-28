@@ -24,6 +24,7 @@ import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
 import { PostgresEntryRepository } from '../../../src/entry/postgres-entry-repository.js';
+import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
 import { FileDownloadService } from '../../../src/files/file-download-service.js';
 import { PostgresFileRepository } from '../../../src/files/postgres-file-repository.js';
 import { StreamingFolderArchiver } from '../../../src/folder/download/streaming-folder-archiver.js';
@@ -147,6 +148,7 @@ describe('LocalStack storage round-trip', () => {
       new PostgresEntryRepository(database),
       auditRepository,
       new EntryAccessMapper(authorizationPolicy),
+      createTestCursorCodec(),
     );
     deletionRepository = new PostgresObjectDeletionRepository(database);
     deletionProcessor = new ObjectDeletionProcessor(deletionRepository, storage);

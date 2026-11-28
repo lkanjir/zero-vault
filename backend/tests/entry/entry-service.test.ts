@@ -13,6 +13,9 @@ import { MAX_FOLDER_TREE_DEPTH } from '../../src/folder/validation-schemas.js';
 import { AppError } from '../../src/shared/errors/api/app-error.js';
 import type { User } from '../../src/user/user.js';
 import { createFakeUnitOfWork } from '../helpers/fake-unit-of-work.js';
+import { createTestCursorCodec } from '../helpers/test-cursor-codec.js';
+
+const CURSOR_CODEC = createTestCursorCodec();
 
 const NOW = new Date('2026-07-28T10:00:00.000Z');
 const USER: User = {
@@ -50,6 +53,7 @@ describe('EntryService', () => {
       repository,
       auditRepository,
       new EntryAccessMapper(new AuthorizationPolicy()),
+      CURSOR_CODEC,
     );
   });
 
@@ -117,7 +121,7 @@ describe('EntryService', () => {
       hasMore: true,
     });
     expect(response.page.nextCursor).not.toBeNull();
-    expect(decodeCursor(response.page.nextCursor!)).toStrictEqual({
+    expect(decodeCursor(response.page.nextCursor!, CURSOR_CODEC)).toStrictEqual({
       v: 2,
       parentId,
       search: null,
@@ -132,17 +136,20 @@ describe('EntryService', () => {
 
   it('rejects a cursor issued for another listing query before querying the repository', async () => {
     const parentId = '20000000-0000-4000-8000-000000000001';
-    const cursor = encodeCursor({
-      v: 2,
-      parentId,
-      search: 'report',
-      kind: 'file',
-      sort: 'updated-desc',
-      kindRank: 0,
-      sortName: 'alpha',
-      updatedAt: NOW.toISOString(),
-      entryId: 10,
-    });
+    const cursor = encodeCursor(
+      {
+        v: 2,
+        parentId,
+        search: 'report',
+        kind: 'file',
+        sort: 'updated-desc',
+        kindRank: 0,
+        sortName: 'alpha',
+        updatedAt: NOW.toISOString(),
+        entryId: 10,
+      },
+      CURSOR_CODEC,
+    );
 
     const mismatchedRequests = [
       {

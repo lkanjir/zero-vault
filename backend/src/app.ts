@@ -42,7 +42,7 @@ export function createApp({
   globalIpRateLimiter: customGlobalIpRateLimiter,
 }: CreateAppOptions): Express {
   const app = express();
-  const composition = createApiComposition(database.db, config.s3, {
+  const composition = createApiComposition(database.db, config.s3, config.cursor, {
     uploadLimits: config.uploadLimits,
     folderDownloadLimits: config.folderDownloadLimits,
   });

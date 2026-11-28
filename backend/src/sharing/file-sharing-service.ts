@@ -5,6 +5,7 @@ import type { UnitOfWork } from '../db/unit-of-work.js';
 import type { User } from '../user/user.js';
 import type { FileGrantRepository, SharedFileRecord } from './file-grant-repository.js';
 import type { FileGrantPermission } from './file-grant.js';
+import type { CursorCodec } from '../shared/cursor/cursor-codec.js';
 import { AppError } from '../shared/errors/api/app-error.js';
 import type {
   ListFileSharesRequest,
@@ -42,6 +43,7 @@ export class FileSharingService {
     private readonly grantRepository: FileGrantRepository,
     private readonly auditRepository: AuditRepository,
     private readonly accessMapper: EntryAccessMapper,
+    private readonly cursorCodec: CursorCodec,
   ) {}
 
   async shareFile(user: User, filePublicId: string, command: ShareFileCommand): Promise<void> {
@@ -112,7 +114,8 @@ export class FileSharingService {
     filePublicId: string,
     request: ListFileSharesRequest,
   ): Promise<FileShareListResponse> {
-    const cursor = request.cursor === null ? null : decodeFileGrantListCursor(request.cursor);
+    const cursor =
+      request.cursor === null ? null : decodeFileGrantListCursor(request.cursor, this.cursorCodec);
 
     if (cursor !== null && cursor.filePublicId !== filePublicId) {
       throw new AppError('invalid_cursor', {
@@ -145,12 +148,15 @@ export class FileSharingService {
 
     const nextCursor =
       hasMore && lastGrant
-        ? encodeFileGrantListCursor({
-            v: 1,
-            filePublicId,
-            recipientEmail: lastGrant.recipientEmail,
-            grantDbId: lastGrant.id,
-          })
+        ? encodeFileGrantListCursor(
+            {
+              v: 1,
+              filePublicId,
+              recipientEmail: lastGrant.recipientEmail,
+              grantDbId: lastGrant.id,
+            },
+            this.cursorCodec,
+          )
         : null;
 
     return {
@@ -295,7 +301,10 @@ export class FileSharingService {
     user: User,
     request: ListSharedFilesRequest,
   ): Promise<SharedFileListResponse> {
-    const cursor = request.cursor === null ? null : decodeSharedFileListCursor(request.cursor);
+    const cursor =
+      request.cursor === null
+        ? null
+        : decodeSharedFileListCursor(request.cursor, this.cursorCodec, 'shared-with-me-list');
     const listedAt = new Date();
 
     const records = await this.grantRepository.listSharedFiles({
@@ -310,7 +319,13 @@ export class FileSharingService {
     const lastRecord = pageRecords.at(-1);
 
     const nextCursor =
-      hasMore && lastRecord ? encodeSharedFileListCursor({ v: 1, ...lastRecord.cursor }) : null;
+      hasMore && lastRecord
+        ? encodeSharedFileListCursor(
+            { v: 1, ...lastRecord.cursor },
+            this.cursorCodec,
+            'shared-with-me-list',
+          )
+        : null;
 
     return {
       items: pageRecords.map((record) => this.toSharedFileResponse(user.id, record, listedAt)),
@@ -326,7 +341,10 @@ export class FileSharingService {
     user: User,
     request: ListSharedByMeFilesRequest,
   ): Promise<SharedByMeFileListResponse> {
-    const cursor = request.cursor === null ? null : decodeSharedFileListCursor(request.cursor);
+    const cursor =
+      request.cursor === null
+        ? null
+        : decodeSharedFileListCursor(request.cursor, this.cursorCodec, 'shared-by-me-list');
 
     const records = await this.grantRepository.listOwnedSharedFiles({
       ownerId: user.id,
@@ -339,7 +357,13 @@ export class FileSharingService {
     const lastRecord = pageRecords.at(-1);
 
     const nextCursor =
-      hasMore && lastRecord ? encodeSharedFileListCursor({ v: 1, ...lastRecord.cursor }) : null;
+      hasMore && lastRecord
+        ? encodeSharedFileListCursor(
+            { v: 1, ...lastRecord.cursor },
+            this.cursorCodec,
+            'shared-by-me-list',
+          )
+        : null;
 
     return {
       items: pageRecords.map((record) => ({

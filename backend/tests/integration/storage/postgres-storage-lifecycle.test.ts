@@ -26,6 +26,7 @@ import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
 import { PostgresEntryRepository } from '../../../src/entry/postgres-entry-repository.js';
+import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
 import { resolveParentIdInTransaction } from '../../../src/entry/resolve-parent-id-in-transaction.js';
 import { FileDownloadService } from '../../../src/files/file-download-service.js';
 import { PostgresFileRepository } from '../../../src/files/postgres-file-repository.js';
@@ -83,12 +84,14 @@ describe('PostgreSQL storage lifecycle', () => {
     auditRepository = new PostgresAuditRepository(database);
     fileRepository = new PostgresFileRepository(database);
     entryRepository = new PostgresEntryRepository(database);
+    const cursorCodec = createTestCursorCodec();
     entryService = new EntryService(
       unitOfWork,
       entryAuthorizer,
       entryRepository,
       auditRepository,
       accessMapper,
+      cursorCodec,
     );
     sharingService = new FileSharingService(
       unitOfWork,
@@ -97,6 +100,7 @@ describe('PostgreSQL storage lifecycle', () => {
       new PostgresFileGrantRepository(database),
       auditRepository,
       accessMapper,
+      cursorCodec,
     );
     intentRepository = new PostgresIntentRepository(database);
     uploadService = new UploadService(

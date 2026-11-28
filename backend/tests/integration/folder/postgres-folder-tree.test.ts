@@ -15,6 +15,7 @@ import { auditEvents, entries, files, users } from '../../../src/db/schema.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
 import { PostgresEntryRepository } from '../../../src/entry/postgres-entry-repository.js';
+import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
 import { PostgresFolderDownloadRepository } from '../../../src/folder/download/postgres-folder-download-repository.js';
 import { MAX_FOLDER_TREE_DEPTH } from '../../../src/folder/validation-schemas.js';
 import type { User } from '../../../src/user/user.js';
@@ -58,6 +59,7 @@ describe('PostgresEntryRepository and EntryService.ensureFolderTree', () => {
       entryRepository,
       auditRepository,
       accessMapper,
+      createTestCursorCodec(),
     );
 
     await migrate(database, {

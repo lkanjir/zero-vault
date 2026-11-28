@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_PENDING_UPLOAD_INTENTS_PER_USER,
   DEFAULT_USER_STORAGE_QUOTA_BYTES,
   loadApiConfig,
+  loadCursorConfig,
   loadDbConfig,
   loadFolderDownloadLimitsConfig,
   loadHttpConfig,
@@ -54,6 +55,21 @@ describe('modular environment config loaders', () => {
       'Invalid Redis environment configuration',
     );
     expect(() => loadRedisConfig({})).toThrow('Invalid Redis environment configuration');
+  });
+
+  it('loads CURSOR_SECRET with at least 32 characters and rejects shorter or missing values', () => {
+    expect(
+      loadCursorConfig({
+        CURSOR_SECRET: '  12345678901234567890123456789012  ',
+      }),
+    ).toStrictEqual({
+      secret: '12345678901234567890123456789012',
+    });
+
+    expect(() => loadCursorConfig({ CURSOR_SECRET: 'too-short' })).toThrow(
+      'Invalid cursor environment configuration',
+    );
+    expect(() => loadCursorConfig({})).toThrow('Invalid cursor environment configuration');
   });
 
   it('loads S3 config and normalizes publicOrigin to its origin', () => {
@@ -162,6 +178,7 @@ describe('modular environment config loaders', () => {
       TRUST_PROXY: '1',
       DATABASE_URL: 'postgresql://user:pass@localhost:5432/zerovault',
       REDIS_URL: 'redis://localhost:6379',
+      CURSOR_SECRET: 'test-cursor-secret-must-be-at-least-32-chars',
       S3_ENDPOINT: 'http://localhost:4566',
       S3_PUBLIC_ORIGIN: 'http://localhost:4566',
       S3_REGION: 'eu-central-1',
@@ -175,6 +192,7 @@ describe('modular environment config loaders', () => {
     expect(apiConfig.http).toStrictEqual({ port: 4000, hstsEnabled: true, trustProxy: 1 });
     expect(apiConfig.db.connectionString).toBe('postgresql://user:pass@localhost:5432/zerovault');
     expect(apiConfig.redis.url).toBe('redis://localhost:6379');
+    expect(apiConfig.cursor.secret).toBe('test-cursor-secret-must-be-at-least-32-chars');
     expect(apiConfig.uploadLimits).toStrictEqual({
       userStorageQuotaBytes: DEFAULT_USER_STORAGE_QUOTA_BYTES,
       maxPendingUploadIntentsPerUser: DEFAULT_MAX_PENDING_UPLOAD_INTENTS_PER_USER,
