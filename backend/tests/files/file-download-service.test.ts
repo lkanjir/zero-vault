@@ -74,7 +74,7 @@ describe('FileDownloadService', () => {
     expect(runSpy).toHaveBeenCalledOnce();
     expect(entryAuthorizer.authorizeForRead).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: file.publicId,
         actions: ['file:download'],
       },
@@ -169,6 +169,7 @@ function makeAuthorizedEntry(): AuthorizedEntry {
       scope: 'entry',
       actor: {
         userId: USER.id,
+        active: true,
       },
       resource: {
         id: FILE_ENTRY_ID,

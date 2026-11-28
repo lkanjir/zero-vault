@@ -75,7 +75,7 @@ export class EntryService {
         : null;
 
     return {
-      items: pageEntries.map((record) => this.toListResponseItem(user.id, record, projectedAt)),
+      items: pageEntries.map((record) => this.toListResponseItem(user, record, projectedAt)),
       path: entriesResult.path,
       page: {
         hasMore,
@@ -264,7 +264,7 @@ export class EntryService {
 
       const authorized = await this.entryAuthorizer.authorizeForUpdate(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: entryId,
           actions,
         },
@@ -390,7 +390,7 @@ export class EntryService {
     await this.unitOfWork.run(async (tx) => {
       const { entry } = await this.entryAuthorizer.authorizeForUpdate(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: entryId,
           actions: ['entry:delete'],
         },
@@ -434,17 +434,13 @@ export class EntryService {
     };
   }
 
-  private toListResponseItem(
-    actorUserId: number,
-    record: EntryListRecord,
-    now: Date,
-  ): EntryResponse {
+  private toListResponseItem(actor: User, record: EntryListRecord, now: Date): EntryResponse {
     const access = this.accessMapper.map({
       scope: 'entry',
-      actor: { userId: actorUserId },
+      actor: { userId: actor.id, active: actor.deletedAt === null },
       resource: {
         id: record.cursor.entryId,
-        ownerId: actorUserId,
+        ownerId: actor.id,
         ownerActive: true,
         kind: record.entry.kind,
         deletedAt: null,

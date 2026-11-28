@@ -72,10 +72,7 @@ export type SharedFileRecord = {
     firstName: string;
     lastName: string;
   };
-  grant: {
-    permission: FileGrantPermission;
-    expiresAt: Date | null;
-  };
+  grant: Pick<FileGrant, 'fileId' | 'recipientUserId' | 'permission' | 'expiresAt'>;
   cursor: {
     sortName: string;
     entryId: number;

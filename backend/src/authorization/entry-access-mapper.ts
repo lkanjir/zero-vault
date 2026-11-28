@@ -1,9 +1,9 @@
-import type { AuthorizationPolicy } from './authorization-policy.js';
+import type { AuthorizationDecisionPolicy } from './authorization-policy.js';
 import type { AuthorizationAction, EntryAuthorizationContext } from './authorization.js';
 import type { EntryAccessResponse } from './dto.js';
 
 export class EntryAccessMapper {
-  constructor(private readonly policy: AuthorizationPolicy) {}
+  constructor(private readonly policy: AuthorizationDecisionPolicy) {}
 
   map(context: EntryAuthorizationContext): EntryAccessResponse {
     const readDecision = this.policy.can('entry:read', context);

@@ -1,5 +1,5 @@
 import { AppError } from '../shared/errors/api/app-error.js';
-import type { AuthorizationPolicy } from './authorization-policy.js';
+import type { AuthorizationDecisionPolicy } from './authorization-policy.js';
 import type {
   AuthorizationAction,
   AccessLevel,
@@ -13,7 +13,7 @@ export type AuthorizationResult = {
 };
 
 export class AuthorizationService {
-  constructor(private readonly policy: AuthorizationPolicy) {}
+  constructor(private readonly policy: AuthorizationDecisionPolicy) {}
 
   authorizeDriveRoot(input: {
     actorUserId: number;

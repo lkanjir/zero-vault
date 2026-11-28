@@ -16,6 +16,7 @@ import { PostgresObjectDeletionRepository } from './object-deletion/postgres-obj
 import { ObjectDeletionProcessor } from './object-deletion/object-deletion-processor.js';
 import { FolderDownloadCleanupService } from './folder/download/folder-download-cleanup-service.js';
 import { AuthorizationPolicy } from './authorization/authorization-policy.js';
+import type { AuthorizationDecisionPolicy } from './authorization/authorization-policy.js';
 import { AuthorizationService } from './authorization/authorization-service.js';
 import { EntryAccessMapper } from './authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from './authorization/postgres-entry-authorizer.js';
@@ -35,30 +36,21 @@ import { DrizzleUnitOfWork } from './db/unit-of-work.js';
 import { createCursorCodec } from './shared/cursor/cursor-codec.js';
 import type { AppLogger } from './shared/logging/logger.js';
 
-function createAuthorizationPrimitives() {
-  const authorizationPolicy = new AuthorizationPolicy();
-  const authorizationService = new AuthorizationService(authorizationPolicy);
-  const authzMapper = new EntryAccessMapper(authorizationPolicy);
-  const authorizer = new PostgresEntryAuthorizer(authorizationService);
-
-  return {
-    authorizationService,
-    authzMapper,
-    authorizer,
-  };
-}
-
 export function createApiComposition(
   db: Database,
   s3Config: S3Config,
   cursorConfig: CursorConfig,
   options: {
+    readonly authorizationPolicy?: AuthorizationDecisionPolicy;
     readonly uploadLimits?: UploadLimitsConfig;
     readonly folderDownloadLimits?: FolderDownloadLimitsConfig;
   } = {},
 ) {
   const unitOfWork = new DrizzleUnitOfWork(db);
-  const { authorizationService, authzMapper, authorizer } = createAuthorizationPrimitives();
+  const authorizationPolicy = options.authorizationPolicy ?? new AuthorizationPolicy();
+  const authorizationService = new AuthorizationService(authorizationPolicy);
+  const authzMapper = new EntryAccessMapper(authorizationPolicy);
+  const authorizer = new PostgresEntryAuthorizer(authorizationService);
   const storage = new S3ObjectStorage(s3Config);
   const cursorCodec = createCursorCodec(cursorConfig.secret);
 

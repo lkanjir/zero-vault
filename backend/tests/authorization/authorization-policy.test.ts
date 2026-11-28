@@ -312,6 +312,7 @@ function makeEntryContext(options: {
     scope: 'entry',
     actor: {
       userId: options.actorUserId ?? OWNER_ID,
+      active: true,
     },
     resource: {
       id: 10,
@@ -321,7 +322,9 @@ function makeEntryContext(options: {
       deletedAt: options.deletedAt ?? null,
     },
     relationship: {
-      grant: options.grant ?? null,
+      grant: options.grant
+        ? { ...options.grant, fileId: 10, recipientUserId: options.actorUserId ?? OWNER_ID }
+        : null,
     },
     environment: {
       now: options.now ?? NOW,

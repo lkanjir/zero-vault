@@ -1,5 +1,6 @@
 import type { TransactionContext } from '../db/unit-of-work.js';
 import type { Entry } from '../entry/entry.js';
+import type { User } from '../user/user.js';
 import type { AuthorizationAction, EntryAuthorizationContext } from './authorization.js';
 
 export type AuthorizedEntry = {
@@ -8,15 +9,13 @@ export type AuthorizedEntry = {
 };
 
 export type AuthorizeEntryInput = {
-  actorUserId: number;
+  actor: Pick<User, 'id' | 'deletedAt'>;
   entryPublicId: string;
   actions: readonly AuthorizationAction[];
 };
 
-export type AuthorizeEntryByDbIdInput = {
-  actorUserId: number;
+export type AuthorizeEntryByDbIdInput = Pick<AuthorizeEntryInput, 'actor' | 'actions'> & {
   entryDbId: number;
-  actions: readonly AuthorizationAction[];
 };
 
 export type AuthorizeParentForCreateInput = {

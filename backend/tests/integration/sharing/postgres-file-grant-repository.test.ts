@@ -449,6 +449,8 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
           lastName: owner.lastName,
         },
         grant: {
+          fileId: visibleFile.id,
+          recipientUserId: recipient.id,
           permission: 'editor',
           expiresAt: null,
         },
@@ -574,7 +576,7 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
         const readable = await unitOfWork
           .run((tx) =>
             entryAuthorizer.authorizeForRead(
-              { actorUserId: recipient.id, entryPublicId: file.publicId, actions: ['entry:read'] },
+              { actor: recipient, entryPublicId: file.publicId, actions: ['entry:read'] },
               tx,
             ),
           )

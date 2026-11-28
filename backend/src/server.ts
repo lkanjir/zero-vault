@@ -29,7 +29,18 @@ async function startServer(): Promise<void> {
 
   try {
     await redis.connect();
-    const app = createApp({ config: apiConfig, database, redis, logger });
+    const shadowPolicy = apiConfig.cedarShadowEnabled
+      ? (await import('./authorization/cedar/cedar-shadow-policy.js')).createCedarShadowPolicy(
+          logger,
+        )
+      : undefined;
+    const app = createApp({
+      config: apiConfig,
+      database,
+      redis,
+      logger,
+      ...(shadowPolicy && { authorizationPolicy: shadowPolicy }),
+    });
     server = app.listen(apiConfig.http.port, () => {
       logger.info({ port: apiConfig.http.port }, 'Backend HTTP server listening');
     });

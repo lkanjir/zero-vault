@@ -50,7 +50,7 @@ export class FileSharingService {
     await this.unitOfWork.run(async (tx) => {
       const { entry: file } = await this.entryAuthorizer.authorizeForUpdate(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: filePublicId,
           actions: ['share:manage'],
         },
@@ -127,7 +127,7 @@ export class FileSharingService {
 
     const grants = await this.unitOfWork.run(async (tx) => {
       const { entry: file } = await this.entryAuthorizer.authorizeForRead(
-        { actorUserId: user.id, entryPublicId: filePublicId, actions: ['share:read'] },
+        { actor: user, entryPublicId: filePublicId, actions: ['share:read'] },
         tx,
       );
 
@@ -182,7 +182,7 @@ export class FileSharingService {
     await this.unitOfWork.run(async (tx) => {
       const { entry: file } = await this.entryAuthorizer.authorizeForUpdate(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: filePublicId,
           actions: ['share:manage'],
         },
@@ -232,7 +232,7 @@ export class FileSharingService {
     const grant = await this.unitOfWork.run(async (tx) => {
       const { entry: file } = await this.entryAuthorizer.authorizeForUpdate(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: filePublicId,
           actions: ['share:manage'],
         },
@@ -330,7 +330,7 @@ export class FileSharingService {
         : null;
 
     return {
-      items: pageRecords.map((record) => this.toSharedFileResponse(user.id, record, listedAt)),
+      items: pageRecords.map((record) => this.toSharedFileResponse(user, record, listedAt)),
       page: {
         limit: request.limit,
         hasMore,
@@ -386,13 +386,13 @@ export class FileSharingService {
   }
 
   private toSharedFileResponse(
-    actorUserId: number,
+    actor: User,
     record: SharedFileRecord,
     now: Date,
   ): SharedFileResponse {
     const access = this.accessMapper.map({
       scope: 'entry',
-      actor: { userId: actorUserId },
+      actor: { userId: actor.id, active: actor.deletedAt === null },
       resource: {
         id: record.cursor.entryId,
         ownerId: record.owner.id,

@@ -207,7 +207,7 @@ export class UploadService {
       const uploadUrl = await this.unitOfWork.run(async (tx) => {
         const { entry: target } = await this.entryAuthorizer.authorizeForUpdate(
           {
-            actorUserId: user.id,
+            actor: user,
             entryPublicId: filePublicId,
             actions: ['file:replace'],
           },
@@ -248,7 +248,7 @@ export class UploadService {
       const upload = await this.unitOfWork.run(async (tx) => {
         const { entry: target } = await this.entryAuthorizer.authorizeForUpdate(
           {
-            actorUserId: user.id,
+            actor: user,
             entryPublicId: filePublicId,
             actions: ['file:replace'],
           },
@@ -308,7 +308,7 @@ export class UploadService {
     uploadId: string,
     request: PresignPartsRequestBody,
   ): Promise<PresignUploadPartsResponse> {
-    const intent = await this.getUploadIntentForPartPresign(user.id, uploadId);
+    const intent = await this.getUploadIntentForPartPresign(user, uploadId);
 
     if (intent.uploadMode !== 'multipart') {
       throw new AppError('upload_mode_mismatch');
@@ -640,7 +640,7 @@ export class UploadService {
         }
 
         await this.entryAuthorizer.authorizeForReadByDbId(
-          { actorUserId: user.id, entryDbId: lockedIntent.fileId, actions: ['entry:read'] },
+          { actor: user, entryDbId: lockedIntent.fileId, actions: ['entry:read'] },
           tx,
         );
 
@@ -735,7 +735,7 @@ export class UploadService {
 
         const { entry: target } = await this.entryAuthorizer.authorizeForUpdateByDbId(
           {
-            actorUserId: user.id,
+            actor: user,
             entryDbId: intent.targetFileId,
             actions: ['file:replace'],
           },
@@ -822,11 +822,8 @@ export class UploadService {
     return intent;
   }
 
-  private async getUploadIntentForPartPresign(
-    userId: number,
-    uploadId: string,
-  ): Promise<UploadIntent> {
-    const intent = await this.getUploadIntent(userId, uploadId);
+  private async getUploadIntentForPartPresign(user: User, uploadId: string): Promise<UploadIntent> {
+    const intent = await this.getUploadIntent(user.id, uploadId);
     if (
       intent.operation !== 'replace' ||
       intent.uploadMode !== 'multipart' ||
@@ -837,7 +834,7 @@ export class UploadService {
 
     return this.unitOfWork.run(async (tx) => {
       const lockedIntent = await this.intentRepo.findByUserAndUploadIdForUpdate(
-        userId,
+        user.id,
         uploadId,
         tx,
       );
@@ -857,7 +854,7 @@ export class UploadService {
       }
 
       await this.entryAuthorizer.authorizeForReadByDbId(
-        { actorUserId: userId, entryDbId: lockedIntent.targetFileId, actions: ['file:replace'] },
+        { actor: user, entryDbId: lockedIntent.targetFileId, actions: ['file:replace'] },
         tx,
       );
 

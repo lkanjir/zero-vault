@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
+import { AuthorizationService } from '../../src/authorization/authorization-service.js';
+import type { EntryAuthorizationContext } from '../../src/authorization/authorization.js';
+import { CedarFilePolicy } from '../../src/authorization/cedar/cedar-file-policy.js';
+import { CedarShadowPolicy } from '../../src/authorization/cedar/cedar-shadow-policy.js';
+import { EntryAccessMapper } from '../../src/authorization/entry-access-mapper.js';
+
+const VIEWER: EntryAuthorizationContext = {
+  scope: 'entry',
+  actor: { userId: 2, active: true },
+  resource: { id: 3, kind: 'file', ownerId: 1, ownerActive: true, deletedAt: null },
+  relationship: { grant: { fileId: 3, recipientUserId: 2, permission: 'viewer', expiresAt: null } },
+  environment: { now: new Date('2026-11-29T12:00:00Z') },
+};
+
+describe('CedarShadowPolicy', () => {
+  it('preserves a hidden TypeScript denial when Cedar allows the action', () => {
+    const warn = vi.fn();
+    const cedar = {
+      allows: vi.fn<CedarFilePolicy['allows']>().mockReturnValue(true),
+      version: 'test-version',
+    };
+    const service = new AuthorizationService(
+      new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
+    );
+    const context = { ...VIEWER, resource: { ...VIEWER.resource, ownerActive: false } };
+
+    expect(() =>
+      service.authorizeEntryContext({ action: 'file:download', entryPublicId: 'file', context }),
+    ).toThrow(expect.objectContaining({ code: 'entry_not_found' }));
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        action: 'file:download',
+        policyVersion: 'test-version',
+        event: 'cedar_shadow_mismatch',
+        typeScriptDecision: 'hidden',
+        cedarDecision: 'viewer',
+      },
+      'Cedar shadow decision differs from TypeScript',
+    );
+  });
+
+  it('reports a visibility mismatch while preserving the TypeScript forbidden result', () => {
+    const warn = vi.fn();
+    const cedar = {
+      allows: vi.fn<CedarFilePolicy['allows']>().mockReturnValue(false),
+      version: 'test-version',
+    };
+    const service = new AuthorizationService(
+      new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
+    );
+
+    expect(() =>
+      service.authorizeEntryContext({
+        action: 'entry:rename',
+        entryPublicId: 'file',
+        context: VIEWER,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'authorization_denied' }));
+    expect(cedar.allows.mock.calls.map(([action]) => action)).toStrictEqual([
+      'entry:rename',
+      'entry:read',
+    ]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        action: 'entry:rename',
+        policyVersion: 'test-version',
+        event: 'cedar_shadow_mismatch',
+        typeScriptDecision: 'visible',
+        cedarDecision: 'hidden',
+      },
+      'Cedar shadow decision differs from TypeScript',
+    );
+  });
+
+  it('preserves file capabilities and logs only the changed Cedar capability', () => {
+    const warn = vi.fn();
+    const cedar = new CedarFilePolicy();
+    const allows = cedar.allows.bind(cedar);
+    vi.spyOn(cedar, 'allows').mockImplementation(
+      (action, facts) => action === 'entry:rename' || allows(action, facts),
+    );
+    const mapper = new EntryAccessMapper(
+      new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
+    );
+
+    expect(mapper.map(VIEWER)).toStrictEqual({
+      accessLevel: 'viewer',
+      capabilities: {
+        download: true,
+        rename: false,
+        replaceContent: false,
+        move: false,
+        delete: false,
+        manageSharing: false,
+      },
+    });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        action: 'entry:rename',
+        policyVersion: cedar.version,
+        event: 'cedar_shadow_mismatch',
+        typeScriptDecision: 'visible',
+        cedarDecision: 'viewer',
+      },
+      'Cedar shadow decision differs from TypeScript',
+    );
+  });
+
+  it('preserves an allowed TypeScript decision and logs no raw facts or exception on a Cedar failure', () => {
+    const warn = vi.fn();
+    const cedar = {
+      allows: vi.fn().mockImplementation(() => {
+        throw new Error('internal Cedar details');
+      }),
+      version: 'test-version',
+    };
+    const policy = new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn });
+
+    expect(policy.can('file:download', VIEWER)).toStrictEqual({
+      allowed: true,
+      accessLevel: 'viewer',
+    });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        action: 'file:download',
+        policyVersion: 'test-version',
+        event: 'cedar_shadow_evaluation_error',
+      },
+      'Cedar shadow evaluation failed',
+    );
+  });
+
+  it('skips Cedar for folders, drive root and actions outside the file schema', () => {
+    const warn = vi.fn();
+    const cedar = { allows: vi.fn(), version: 'test-version' };
+    const primary = new AuthorizationPolicy();
+    const policy = new CedarShadowPolicy(primary, cedar, { warn });
+    const folder = { ...VIEWER, resource: { ...VIEWER.resource, kind: 'folder' as const } };
+    const drive = {
+      scope: 'drive-root' as const,
+      actor: { userId: 1 },
+      resource: { ownerId: 1 },
+      environment: VIEWER.environment,
+    };
+
+    expect(policy.can('folder:download', folder)).toStrictEqual(
+      primary.can('folder:download', folder),
+    );
+    expect(policy.can('folder:download', VIEWER)).toStrictEqual(
+      primary.can('folder:download', VIEWER),
+    );
+    expect(policy.can('entry:list', drive)).toStrictEqual(primary.can('entry:list', drive));
+    expect(cedar.allows).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+});

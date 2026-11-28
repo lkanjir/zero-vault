@@ -88,7 +88,7 @@ describe('FolderDownloadService', () => {
     expect(runSpy).toHaveBeenCalledOnce();
     expect(entryAuthorizer.authorizeForRead).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: FOLDER_PUBLIC_ID,
         actions: ['folder:download'],
       },
@@ -316,7 +316,7 @@ function makeAuthorizedFolder(): AuthorizedEntry {
     },
     context: {
       scope: 'entry',
-      actor: { userId: USER.id },
+      actor: { userId: USER.id, active: true },
       resource: {
         id: FOLDER_DB_ID,
         ownerId: USER.id,

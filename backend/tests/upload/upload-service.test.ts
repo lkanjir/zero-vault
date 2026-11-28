@@ -238,7 +238,7 @@ describe('UploadService', () => {
 
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: filePublicId,
         actions: ['file:replace'],
       },
@@ -381,7 +381,7 @@ describe('UploadService', () => {
     });
     expect(entryAuthorizer.authorizeForUpdateByDbId).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryDbId: 10,
         actions: ['file:replace'],
       },
@@ -417,7 +417,7 @@ describe('UploadService', () => {
     const result = await service.completeUpload(USER, intent.uploadId);
 
     expect(entryAuthorizer.authorizeForReadByDbId).toHaveBeenCalledExactlyOnceWith(
-      { actorUserId: USER.id, entryDbId: intent.fileId, actions: ['entry:read'] },
+      { actor: USER, entryDbId: intent.fileId, actions: ['entry:read'] },
       tx,
     );
     expect(repo.findCompletedFileByIntentId).toHaveBeenCalledExactlyOnceWith(intent.id, tx);
@@ -882,7 +882,7 @@ describe('UploadService', () => {
       tx,
     );
     expect(entryAuthorizer.authorizeForReadByDbId).toHaveBeenCalledExactlyOnceWith(
-      { actorUserId: USER.id, entryDbId: targetFileId, actions: ['file:replace'] },
+      { actor: USER, entryDbId: targetFileId, actions: ['file:replace'] },
       tx,
     );
     expect(entryAuthorizer.authorizeForReadByDbId).toHaveBeenCalledBefore(
@@ -1268,7 +1268,7 @@ function makeAuthorizedFile(entryId: number, ownerId = USER.id): AuthorizedEntry
     },
     context: {
       scope: 'entry',
-      actor: { userId: USER.id },
+      actor: { userId: USER.id, active: true },
       resource: {
         id: entryId,
         ownerId,

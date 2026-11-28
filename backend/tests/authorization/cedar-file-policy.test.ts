@@ -41,7 +41,7 @@ function legacyAllows(
 ) {
   return policy.can(action, {
     scope: 'entry',
-    actor: { userId: facts.actor.userId },
+    actor: facts.actor,
     resource: {
       id: facts.file.id,
       ownerId: facts.file.ownerId,

@@ -58,6 +58,10 @@ const cursorEnvSchema = z.object({
   CURSOR_SECRET: z.string().trim().min(32),
 });
 
+const cedarEnvSchema = z.object({
+  CEDAR_SHADOW_ENABLED: z.stringbool().default(false),
+});
+
 const redisEnvSchema = z.object({
   REDIS_URL: z
     .url()
@@ -288,6 +292,7 @@ export type FolderDownloadLimitsConfig = {
 };
 
 export type ApiConfig = {
+  readonly cedarShadowEnabled: boolean;
   readonly db: DbConfig;
   readonly redis: RedisConfig;
   readonly cursor: CursorConfig;
@@ -453,6 +458,7 @@ export function loadApiConfig(
   logger: AppLogger = defaultLogger,
 ): ApiConfig {
   return {
+    cedarShadowEnabled: parseEnv(cedarEnvSchema, env, 'Cedar', logger).CEDAR_SHADOW_ENABLED,
     db: loadDbConfig(env, logger),
     redis: loadRedisConfig(env, logger),
     cursor: loadCursorConfig(env, logger),

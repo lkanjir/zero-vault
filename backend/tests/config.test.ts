@@ -252,6 +252,7 @@ describe('modular environment config loaders', () => {
     });
 
     expect(apiConfig.http).toStrictEqual({ port: 4000, hstsEnabled: true, trustProxy: 1 });
+    expect(apiConfig.cedarShadowEnabled).toBe(false);
     expect(apiConfig.db.connectionString).toBe('postgresql://user:pass@localhost:5432/zerovault');
     expect(apiConfig.redis.url).toBe('redis://localhost:6379');
     expect(apiConfig.cursor.secret).toBe('test-cursor-secret-must-be-at-least-32-chars');
@@ -265,6 +266,15 @@ describe('modular environment config loaders', () => {
     });
     expect(apiConfig.s3.forcePathStyle).toBe(false);
     expect(apiConfig.oidc.audience).toBe('zero-vault-api');
+  });
+
+  it('enables Cedar shadow evaluation only with a valid opt-in', () => {
+    expect(loadApiConfig({ ...process.env, CEDAR_SHADOW_ENABLED: 'true' }).cedarShadowEnabled).toBe(
+      true,
+    );
+    expect(() => loadApiConfig({ ...process.env, CEDAR_SHADOW_ENABLED: 'invalid' })).toThrow(
+      'Invalid Cedar environment configuration',
+    );
   });
 
   it('loads folder download limit defaults and custom values and rejects non-positive limits', () => {

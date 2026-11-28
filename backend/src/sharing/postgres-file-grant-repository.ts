@@ -301,6 +301,8 @@ export class PostgresFileGrantRepository implements FileGrantRepository {
           lastName: users.lastName,
         },
         grant: {
+          fileId: fileGrants.fileId,
+          recipientUserId: fileGrants.recipientUserId,
           permission: fileGrants.permission,
           expiresAt: fileGrants.expiresAt,
         },

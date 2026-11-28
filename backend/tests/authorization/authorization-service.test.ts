@@ -144,6 +144,7 @@ function makeContext(): EntryAuthorizationContext {
     scope: 'entry',
     actor: {
       userId: ACTOR_USER_ID,
+      active: true,
     },
     resource: {
       id: 10,
@@ -154,6 +155,8 @@ function makeContext(): EntryAuthorizationContext {
     },
     relationship: {
       grant: {
+        fileId: 10,
+        recipientUserId: ACTOR_USER_ID,
         permission: 'viewer',
         expiresAt: null,
       },

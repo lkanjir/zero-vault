@@ -1,5 +1,5 @@
 import type { EntryKind } from '../entry/entry.js';
-import type { FileGrantPermission } from '../sharing/file-grant.js';
+import type { FileGrant, FileGrantPermission } from '../sharing/file-grant.js';
 
 export const authorizationActions = [
   'entry:list',
@@ -19,9 +19,6 @@ export const authorizationActions = [
 export type AuthorizationAction = (typeof authorizationActions)[number];
 
 type AuthorizationContextBase = {
-  actor: {
-    userId: number;
-  };
   environment: {
     now: Date;
   };
@@ -29,6 +26,9 @@ type AuthorizationContextBase = {
 
 export type DriveRootAuthorizationContext = AuthorizationContextBase & {
   scope: 'drive-root';
+  actor: {
+    userId: number;
+  };
   resource: {
     ownerId: number;
   };
@@ -36,6 +36,10 @@ export type DriveRootAuthorizationContext = AuthorizationContextBase & {
 
 export type EntryAuthorizationContext = AuthorizationContextBase & {
   scope: 'entry';
+  actor: {
+    userId: number;
+    active: boolean;
+  };
   resource: {
     id: number;
     ownerId: number;
@@ -44,10 +48,7 @@ export type EntryAuthorizationContext = AuthorizationContextBase & {
     deletedAt: Date | null;
   };
   relationship: {
-    grant: {
-      permission: FileGrantPermission;
-      expiresAt: Date | null;
-    } | null;
+    grant: Pick<FileGrant, 'fileId' | 'recipientUserId' | 'permission' | 'expiresAt'> | null;
   };
 };
 

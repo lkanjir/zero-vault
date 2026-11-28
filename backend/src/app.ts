@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import { createAccessTokenVerifier } from './auth/access-token-verifier.js';
 import { createRequireAuthMiddleware } from './auth/auth-middleware.js';
 import { createResolveUserMiddleware } from './auth/resolve-user-middleware.js';
+import type { AuthorizationDecisionPolicy } from './authorization/authorization-policy.js';
 import { createApiComposition } from './composition-root.js';
 import { createUploadRouter } from './upload/upload-routes.js';
 import { createFilesRouter } from './files/files-routes.js';
@@ -28,6 +29,7 @@ const GLOBAL_IP_RATE_LIMIT_WINDOW_MS = 60_000;
 const GLOBAL_IP_RATE_LIMIT_MAX_REQUESTS = 1_000;
 
 export type CreateAppOptions = {
+  readonly authorizationPolicy?: AuthorizationDecisionPolicy;
   readonly config: ApiConfig;
   readonly database: DatabaseHandle;
   readonly redis: RedisHandle;
@@ -37,6 +39,7 @@ export type CreateAppOptions = {
 };
 
 export function createApp({
+  authorizationPolicy,
   config,
   database,
   redis,
@@ -46,6 +49,7 @@ export function createApp({
 }: CreateAppOptions): Express {
   const app = express();
   const composition = createApiComposition(database.db, config.s3, config.cursor, {
+    ...(authorizationPolicy && { authorizationPolicy }),
     uploadLimits: config.uploadLimits,
     folderDownloadLimits: config.folderDownloadLimits,
   });

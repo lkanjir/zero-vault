@@ -3,7 +3,8 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 import type { AuditRepository } from '../../../src/audit/audit-repository.js';
 import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repository.js';
 import {
@@ -16,13 +17,17 @@ import {
 } from '../../../src/db/schema.js';
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
+import { CedarFilePolicy } from '../../../src/authorization/cedar/cedar-file-policy.js';
+import { createCedarShadowPolicy } from '../../../src/authorization/cedar/cedar-shadow-policy.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
+import { createApiComposition } from '../../../src/composition-root.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
 import { PostgresEntryRepository } from '../../../src/entry/postgres-entry-repository.js';
-import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
+import type { AppLogger } from '../../../src/shared/logging/logger.js';
+import { createTestCursorCodec, TEST_CURSOR_SECRET } from '../../helpers/test-cursor-codec.js';
 
 const ISSUER = 'https://issuer.example.test/realms/zero-vault';
 const SHA256 = 'a'.repeat(64);
@@ -108,6 +113,73 @@ describe('PostgreSQL entry authorization and transactions', () => {
         },
       },
     });
+  });
+
+  it('compares point decisions and shared file capabilities using the PostgreSQL grant facts', async () => {
+    const owner = await createUser('owner');
+    const viewer = await createUser('viewer');
+    const other = await createUser('other');
+    const file = await createFile(owner.id, 'shared.txt');
+    await createGrant(file.id, owner.id, viewer, 'viewer');
+    const allows = vi.spyOn(CedarFilePolicy.prototype, 'allows');
+    const logger = mock<AppLogger>();
+    const composition = createApiComposition(
+      database,
+      {
+        endpoint: 'http://localhost:4566',
+        publicOrigin: 'http://localhost:4566',
+        region: 'eu-central-1',
+        forcePathStyle: true,
+        accessKeyId: 'test',
+        secretAccessKey: 'test',
+        bucket: 'test',
+      },
+      { secret: TEST_CURSOR_SECRET },
+      { authorizationPolicy: createCedarShadowPolicy(logger) },
+    );
+
+    const page = await composition.sharingService.listSharedFiles(viewer, {
+      cursor: null,
+      limit: 1,
+    });
+    expect(page.items).toMatchObject([
+      {
+        id: file.publicId,
+        access: {
+          accessLevel: 'viewer',
+          capabilities: {
+            download: true,
+            rename: false,
+            replaceContent: false,
+            move: false,
+            delete: false,
+            manageSharing: false,
+          },
+        },
+      },
+    ]);
+    await expect(
+      composition.entryService.updateEntry(viewer, file.publicId, { name: 'renamed.txt' }),
+    ).rejects.toMatchObject({ code: 'authorization_denied' });
+    await expect(
+      composition.entryService.updateEntry(other, file.publicId, { name: 'renamed.txt' }),
+    ).rejects.toMatchObject({ code: 'entry_not_found' });
+
+    const viewerFacts = {
+      actor: { userId: viewer.id, active: true },
+      file: { id: file.id, ownerId: owner.id, ownerActive: true, deleted: false },
+      grant: { fileId: file.id, recipientUserId: viewer.id, permission: 'viewer', expiresAt: null },
+    };
+    expect(allows).toHaveBeenCalledWith('file:download', expect.objectContaining(viewerFacts));
+    expect(allows).toHaveBeenCalledWith('entry:rename', expect.objectContaining(viewerFacts));
+    expect(allows).toHaveBeenCalledWith(
+      'entry:rename',
+      expect.objectContaining({
+        actor: { userId: other.id, active: true },
+        grant: null,
+      }),
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('rolls back an editor rename when the same request also attempts a move', async () => {

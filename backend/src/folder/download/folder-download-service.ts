@@ -53,7 +53,7 @@ export class FolderDownloadService {
     return this.unitOfWork.run(async (tx) => {
       const { entry: folder } = await this.entryAuthorizer.authorizeForRead(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: folderPublicId,
           actions: ['folder:download'],
         },

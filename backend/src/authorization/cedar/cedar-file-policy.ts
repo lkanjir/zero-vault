@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   preparsePolicySet,
@@ -25,6 +26,8 @@ const SCHEMA_NAME = 'zero-vault-file-schema';
 const POLICY_SET_ID = 'zero-vault-file-policies';
 
 export class CedarFilePolicy {
+  readonly version: string;
+
   constructor() {
     const schema = readFileSync(new URL('./policies/file.cedarschema', import.meta.url), 'utf8');
     const policies = {
@@ -40,6 +43,11 @@ export class CedarFilePolicy {
     ) {
       throw new Error('Cedar file policy could not be loaded.');
     }
+    this.version = createHash('sha256')
+      .update(schema)
+      .update('\0')
+      .update(policies.staticPolicies)
+      .digest('hex');
   }
 
   allows(action: AuthorizationAction, { actor, file, grant, now }: CedarFileAuthorizationFacts) {

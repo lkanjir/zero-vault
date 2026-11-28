@@ -4,7 +4,7 @@ import type { TransactionContext } from '../db/unit-of-work.js';
 import { entries, fileGrants, users } from '../db/schema.js';
 import type { Entry } from '../entry/entry.js';
 import type { AuthorizationService } from './authorization-service.js';
-import type { AuthorizationAction, EntryAuthorizationContext } from './authorization.js';
+import type { EntryAuthorizationContext } from './authorization.js';
 import type {
   AuthorizeEntryByDbIdInput,
   AuthorizeEntryInput,
@@ -76,6 +76,7 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
         scope: 'entry',
         actor: {
           userId: input.actorUserId,
+          active: true,
         },
         resource: {
           id: parentId,
@@ -123,6 +124,7 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
         scope: 'entry',
         actor: {
           userId: input.actorUserId,
+          active: true,
         },
         resource: {
           id: input.parentId,
@@ -145,7 +147,7 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
     tx: Transaction,
     identifier: SQL,
     lock: 'share' | 'update',
-    { actorUserId, actions }: { actorUserId: number; actions: readonly AuthorizationAction[] },
+    { actor, actions }: Pick<AuthorizeEntryInput, 'actor' | 'actions'>,
   ): Promise<AuthorizedEntry> {
     if (actions.length === 0) {
       throw new Error('Got empty actions array, expected at least one action');
@@ -165,12 +167,13 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
 
     const { entry, ownerDeletedAt } = resource;
     const ownerActive = ownerDeletedAt === null;
-    const grant = ownerActive ? await this.findGrant(tx, entry, actorUserId) : null;
+    const grant = ownerActive ? await this.findGrant(tx, entry, actor.id) : null;
     const now = new Date();
     const context: EntryAuthorizationContext = {
       scope: 'entry',
       actor: {
-        userId: actorUserId,
+        userId: actor.id,
+        active: actor.id === entry.ownerId ? ownerActive : actor.deletedAt === null,
       },
       resource: {
         id: entry.id,
@@ -206,6 +209,8 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
 
     const [grant] = await tx
       .select({
+        fileId: fileGrants.fileId,
+        recipientUserId: fileGrants.recipientUserId,
         permission: fileGrants.permission,
         expiresAt: fileGrants.expiresAt,
       })

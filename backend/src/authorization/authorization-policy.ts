@@ -9,7 +9,7 @@ import { permissionMatrix } from './permission-matrix.js';
 
 type AuthorizationResourceScope = 'drive-root' | EntryKind;
 
-type PolicyContext = DriveRootAuthorizationContext | EntryAuthorizationContext;
+export type PolicyContext = DriveRootAuthorizationContext | EntryAuthorizationContext;
 
 type DenialReason =
   | 'resource_deleted'
@@ -19,7 +19,7 @@ type DenialReason =
   | 'action_not_allowed'
   | 'action_not_applicable';
 
-type PolicyDecision =
+export type PolicyDecision =
   | {
       allowed: true;
       accessLevel: AccessLevel;
@@ -44,6 +44,13 @@ const actionScopes = {
   'share:manage': ['file'],
   'audit:read': ['drive-root'],
 } as const satisfies Record<AuthorizationAction, readonly AuthorizationResourceScope[]>;
+
+export function isFileAuthorizationAction(action: AuthorizationAction): boolean {
+  const scopes: readonly AuthorizationResourceScope[] = actionScopes[action];
+  return scopes.includes('file');
+}
+
+export type AuthorizationDecisionPolicy = Pick<AuthorizationPolicy, 'can'>;
 
 export class AuthorizationPolicy {
   can(action: AuthorizationAction, context: PolicyContext): PolicyDecision {

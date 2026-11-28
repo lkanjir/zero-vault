@@ -23,7 +23,7 @@ export class FileDownloadService {
     return this.unitOfWork.run(async (tx) => {
       const authorized = await this.entryAuthorizer.authorizeForRead(
         {
-          actorUserId: user.id,
+          actor: user,
           entryPublicId: fileId,
           actions: ['file:download'],
         },

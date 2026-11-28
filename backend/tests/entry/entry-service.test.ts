@@ -293,7 +293,7 @@ describe('EntryService', () => {
     expect(runSpy).toHaveBeenCalledOnce();
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId,
         actions: ['entry:rename', 'entry:move'],
       },
@@ -376,7 +376,7 @@ describe('EntryService', () => {
       entry: sourceEntry,
       context: {
         scope: 'entry',
-        actor: { userId: USER.id },
+        actor: { userId: USER.id, active: true },
         resource: {
           id: sourceEntry.id,
           ownerId: 99,
@@ -385,7 +385,12 @@ describe('EntryService', () => {
           deletedAt: null,
         },
         relationship: {
-          grant: { permission: 'editor', expiresAt: null },
+          grant: {
+            fileId: sourceEntry.id,
+            recipientUserId: USER.id,
+            permission: 'editor',
+            expiresAt: null,
+          },
         },
         environment: { now: NOW },
       },
@@ -447,7 +452,7 @@ describe('EntryService', () => {
     expect(runSpy).toHaveBeenCalledOnce();
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: entryId,
         actions: ['entry:delete'],
       },
@@ -704,7 +709,7 @@ function makeAuthorizedEntry(entry: Entry): AuthorizedEntry {
     entry,
     context: {
       scope: 'entry',
-      actor: { userId: USER.id },
+      actor: { userId: USER.id, active: true },
       resource: {
         id: entry.id,
         ownerId: entry.ownerId,

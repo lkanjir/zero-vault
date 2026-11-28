@@ -94,7 +94,7 @@ describe('FileSharingService', () => {
     expect(entryAuthorizer.authorizeForRead).not.toHaveBeenCalled();
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: FILE_ID,
         actions: ['share:manage'],
       },
@@ -179,7 +179,7 @@ describe('FileSharingService', () => {
 
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: FILE_ID,
         actions: ['share:manage'],
       },
@@ -218,7 +218,7 @@ describe('FileSharingService', () => {
 
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: FILE_ID,
         actions: ['share:manage'],
       },
@@ -276,7 +276,7 @@ describe('FileSharingService', () => {
 
     expect(runSpy).toHaveBeenCalledOnce();
     expect(entryAuthorizer.authorizeForRead).toHaveBeenCalledExactlyOnceWith(
-      { actorUserId: USER.id, entryPublicId: FILE_ID, actions: ['share:read'] },
+      { actor: USER, entryPublicId: FILE_ID, actions: ['share:read'] },
       tx,
     );
     expect(repository.listByFileId).toHaveBeenCalledExactlyOnceWith(
@@ -404,7 +404,7 @@ describe('FileSharingService', () => {
     expect(runSpy).toHaveBeenCalledOnce();
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: FILE_ID,
         actions: ['share:manage'],
       },
@@ -467,7 +467,7 @@ describe('FileSharingService', () => {
 
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
-        actorUserId: USER.id,
+        actor: USER,
         entryPublicId: FILE_ID,
         actions: ['share:manage'],
       },
@@ -573,7 +573,7 @@ describe('FileSharingService', () => {
 
       expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
         {
-          actorUserId: USER.id,
+          actor: USER,
           entryPublicId: FILE_ID,
           actions: ['share:manage'],
         },
@@ -614,6 +614,8 @@ describe('FileSharingService', () => {
     repository.listSharedFiles.mockResolvedValue([
       makeSharedFileRecord({
         grant: {
+          fileId: FILE_DB_ID,
+          recipientUserId: USER.id,
           permission: 'viewer',
           expiresAt,
         },
@@ -680,6 +682,8 @@ describe('FileSharingService', () => {
     repository.listSharedFiles.mockResolvedValue([
       makeSharedFileRecord({
         grant: {
+          fileId: 42,
+          recipientUserId: USER.id,
           permission: 'editor',
           expiresAt: null,
         },
@@ -778,7 +782,7 @@ function makeAuthorizedFile(): AuthorizedEntry {
     },
     context: {
       scope: 'entry',
-      actor: { userId: USER.id },
+      actor: { userId: USER.id, active: true },
       resource: {
         id: FILE_DB_ID,
         ownerId: USER.id,
@@ -829,6 +833,8 @@ function makeSharedFileRecord(overrides: Partial<SharedFileRecord> = {}): Shared
       lastName: 'Owner',
     },
     grant: {
+      fileId: overrides.cursor?.entryId ?? FILE_DB_ID,
+      recipientUserId: USER.id,
       permission: 'viewer',
       expiresAt: null,
     },
