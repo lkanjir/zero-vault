@@ -308,7 +308,7 @@ export class UploadService {
     uploadId: string,
     request: PresignPartsRequestBody,
   ): Promise<PresignUploadPartsResponse> {
-    const intent = await this.getUploadIntent(user.id, uploadId);
+    const intent = await this.getUploadIntentForPartPresign(user.id, uploadId);
 
     if (intent.uploadMode !== 'multipart') {
       throw new AppError('upload_mode_mismatch');
@@ -820,6 +820,49 @@ export class UploadService {
     }
 
     return intent;
+  }
+
+  private async getUploadIntentForPartPresign(
+    userId: number,
+    uploadId: string,
+  ): Promise<UploadIntent> {
+    const intent = await this.getUploadIntent(userId, uploadId);
+    if (
+      intent.operation !== 'replace' ||
+      intent.uploadMode !== 'multipart' ||
+      intent.status !== 'pending'
+    ) {
+      return intent;
+    }
+
+    return this.unitOfWork.run(async (tx) => {
+      const lockedIntent = await this.intentRepo.findByUserAndUploadIdForUpdate(
+        userId,
+        uploadId,
+        tx,
+      );
+      if (!lockedIntent) {
+        throw new AppError('upload_not_found');
+      }
+
+      if (
+        lockedIntent.status !== 'pending' ||
+        lockedIntent.finalizeDeadline.getTime() <= Date.now()
+      ) {
+        return lockedIntent;
+      }
+
+      if (lockedIntent.targetFileId === null) {
+        throw new Error('Replacement upload intent is missing targetFileId');
+      }
+
+      await this.entryAuthorizer.authorizeForReadByDbId(
+        { actorUserId: userId, entryDbId: lockedIntent.targetFileId, actions: ['file:replace'] },
+        tx,
+      );
+
+      return lockedIntent;
+    });
   }
 
   private shouldVerifyUploadedObject(intent: UploadIntent, now: Date): boolean {

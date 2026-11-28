@@ -858,6 +858,52 @@ describe('UploadService', () => {
       expiresInSeconds: 300,
       sha256Hex: OTHER_SHA256,
     });
+    expect(repo.findByUserAndUploadIdForUpdate).not.toHaveBeenCalled();
+    expect(entryAuthorizer.authorizeForReadByDbId).not.toHaveBeenCalled();
+  });
+
+  it('authorizes a multipart replacement once before signing its part batch', async () => {
+    const targetFileId = 10;
+    const intent = makePendingMultipartIntent({ operation: 'replace', targetFileId });
+    repo.findByUserAndUploadId.mockResolvedValue(intent);
+    repo.findByUserAndUploadIdForUpdate.mockResolvedValue(intent);
+    storage.createPresignedUploadPartUrl.mockResolvedValue(SIGNED_URL);
+
+    const result = await service.presignParts(USER, intent.uploadId, {
+      parts: [
+        { partNumber: 1, sha256: EXPECTED_SHA256 },
+        { partNumber: 2, sha256: OTHER_SHA256 },
+      ],
+    });
+
+    expect(repo.findByUserAndUploadIdForUpdate).toHaveBeenCalledExactlyOnceWith(
+      USER.id,
+      intent.uploadId,
+      tx,
+    );
+    expect(entryAuthorizer.authorizeForReadByDbId).toHaveBeenCalledExactlyOnceWith(
+      { actorUserId: USER.id, entryDbId: targetFileId, actions: ['file:replace'] },
+      tx,
+    );
+    expect(entryAuthorizer.authorizeForReadByDbId).toHaveBeenCalledBefore(
+      storage.createPresignedUploadPartUrl,
+    );
+    expect(result.parts.map((part) => part.partNumber)).toStrictEqual([1, 2]);
+  });
+
+  it('uses the locked intent status before signing replacement parts', async () => {
+    const intent = makePendingMultipartIntent({ operation: 'replace', targetFileId: 10 });
+    repo.findByUserAndUploadId.mockResolvedValue(intent);
+    repo.findByUserAndUploadIdForUpdate.mockResolvedValue({ ...intent, status: 'aborted' });
+
+    await expect(
+      service.presignParts(USER, intent.uploadId, {
+        parts: [{ partNumber: 1, sha256: EXPECTED_SHA256 }],
+      }),
+    ).rejects.toMatchObject({ code: 'upload_aborted' });
+
+    expect(entryAuthorizer.authorizeForReadByDbId).not.toHaveBeenCalled();
+    expect(storage.createPresignedUploadPartUrl).not.toHaveBeenCalled();
   });
 
   it('rejects presignParts for single-part, out-of-range, aborted, or expired intents', async () => {

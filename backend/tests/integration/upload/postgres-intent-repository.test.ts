@@ -646,6 +646,58 @@ describe('PostgresIntentRepository and UploadService transactions', () => {
     ]);
   });
 
+  it('requires current write access for replacement part URLs and leaves abort available', async () => {
+    const owner = await createUser();
+    const editor = await createUser();
+    const target = await createFile(owner.id, {
+      name: 'shared.pdf',
+      objectKey: 'objects/shared-original',
+    });
+    await database.insert(fileGrants).values({
+      fileId: target.entry.id,
+      recipientUserId: editor.id,
+      recipientEmail: editor.email,
+      createdByUserId: owner.id,
+      permission: 'editor',
+    });
+    const { uploadId } = await uploadService.createReplacementUpload(
+      editor,
+      target.entry.publicId,
+      {
+        contentType: 'application/pdf',
+        size: SINGLE_PART_MAX_BYTES + 42,
+      },
+    );
+    const request = { parts: [{ partNumber: 1, sha256: EXPECTED_SHA256 }] };
+
+    await expect(uploadService.presignParts(editor, uploadId, request)).resolves.toMatchObject({
+      uploadId,
+      parts: [{ partNumber: 1, uploadUrl: 'https://storage.example.test/part' }],
+    });
+
+    const matchesGrant = eq(fileGrants.fileId, target.entry.id);
+    await database.update(fileGrants).set({ permission: 'viewer' }).where(matchesGrant);
+    await expect(uploadService.presignParts(editor, uploadId, request)).rejects.toMatchObject({
+      code: 'authorization_denied',
+    });
+
+    await database.delete(fileGrants).where(matchesGrant);
+    await expect(uploadService.presignParts(editor, uploadId, request)).rejects.toMatchObject({
+      code: 'entry_not_found',
+    });
+    await uploadService.abortUpload(editor, uploadId);
+
+    const [intent] = await database
+      .select()
+      .from(uploadIntents)
+      .where(eq(uploadIntents.uploadId, uploadId));
+    expect(intent).toMatchObject({ status: 'aborted' });
+    expect(await database.select().from(objectDeletionJobs)).toMatchObject([
+      { objectKey: intent?.objectKey, reason: 'aborted_upload' },
+    ]);
+    expect(await database.select().from(auditEvents)).toHaveLength(0);
+  });
+
   it('completes a multipart create upload storing composite_sha256 and a multipart replace upload', async () => {
     const user = await createUser();
     const part1Sha = 'a'.repeat(64);
