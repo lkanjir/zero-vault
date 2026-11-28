@@ -1,14 +1,17 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock, type MockProxy } from 'vitest-mock-extended';
+import type { AppLogger } from '../../src/shared/logging/logger.js';
 import {
   registerGracefulShutdown,
   runShutdownSteps,
 } from '../../src/shared/runtime/graceful-shutdown.js';
 
 describe('registerGracefulShutdown', () => {
+  let logger: MockProxy<AppLogger>;
+
   beforeEach(() => {
-    vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    logger = mock<AppLogger>();
   });
 
   afterEach(() => {
@@ -32,6 +35,7 @@ describe('registerGracefulShutdown', () => {
       onShutdown,
       processTarget: emitter,
       exit,
+      logger,
     });
 
     emitter.emit('SIGTERM');
@@ -58,6 +62,7 @@ describe('registerGracefulShutdown', () => {
       onShutdown,
       processTarget: emitter,
       exit,
+      logger,
     });
 
     emitter.emit('SIGINT');
@@ -65,7 +70,7 @@ describe('registerGracefulShutdown', () => {
     await vi.waitFor(() => {
       expect(exit).toHaveBeenCalledExactlyOnceWith(1);
     });
-    expect(console.error).toHaveBeenCalledOnce();
+    expect(logger.error).toHaveBeenCalledOnce();
 
     unregister();
   });
@@ -82,13 +87,14 @@ describe('registerGracefulShutdown', () => {
       timeoutMs: 1_000,
       processTarget: emitter,
       exit,
+      logger,
     });
 
     emitter.emit('SIGTERM');
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-    expect(console.error).toHaveBeenCalledOnce();
+    expect(logger.error).toHaveBeenCalledOnce();
 
     unregister();
   });

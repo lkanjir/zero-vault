@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { loadApiConfig, loadDotenv } from './config.js';
 import { createDatabase } from './db/db-client.js';
 import { createRedisClient } from './redis/redis-client.js';
+import { createLogger } from './shared/logging/logger.js';
 import {
   closeHttpServer,
   registerGracefulShutdown,
@@ -10,19 +11,21 @@ import {
 
 loadDotenv();
 
+const logger = createLogger({ service: 'api' });
 const apiConfig = loadApiConfig();
 const database = createDatabase(apiConfig.db);
-const redis = createRedisClient(apiConfig.redis);
+const redis = createRedisClient(apiConfig.redis, logger);
 
 let server: ReturnType<ReturnType<typeof createApp>['listen']>;
 
 try {
   await redis.connect();
-  const app = createApp({ config: apiConfig, database, redis });
+  const app = createApp({ config: apiConfig, database, redis, logger });
   server = app.listen(apiConfig.http.port, () => {
-    console.info(`Backend listening on http://localhost:${apiConfig.http.port}`);
+    logger.info({ port: apiConfig.http.port }, 'Backend HTTP server listening');
   });
 } catch (error) {
+  logger.fatal({ error }, 'Backend HTTP server failed to start');
   await redis.close().catch(() => undefined);
   await database.close().catch(() => undefined);
   throw error;
@@ -30,6 +33,7 @@ try {
 
 registerGracefulShutdown({
   name: 'HTTP server',
+  logger,
   onShutdown: () =>
     runShutdownSteps([() => closeHttpServer(server), () => redis.close(), () => database.close()]),
 });

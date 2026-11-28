@@ -34,6 +34,7 @@ import type {
 import type { Database } from './db/db-client.js';
 import { DrizzleUnitOfWork } from './db/unit-of-work.js';
 import { createCursorCodec } from './shared/cursor/cursor-codec.js';
+import type { AppLogger } from './shared/logging/logger.js';
 
 function createAuthorizationPrimitives(db: Database) {
   const authorizationContextResolver = new PostgresAuthorizationContextResolver(db);
@@ -136,7 +137,10 @@ export function createApiComposition(
 export function createFolderDownloadWorkerComposition(
   db: Database,
   s3Config: S3Config,
-  options: { readonly folderDownloadLimits?: FolderDownloadLimitsConfig } = {},
+  options: {
+    readonly folderDownloadLimits?: FolderDownloadLimitsConfig;
+    readonly logger?: AppLogger;
+  } = {},
 ) {
   const storage = new S3ObjectStorage(s3Config);
   const folderDownloadRepository = new PostgresFolderDownloadRepository(db);
@@ -145,6 +149,7 @@ export function createFolderDownloadWorkerComposition(
     folderDownloadRepository,
     folderArchiver,
     options.folderDownloadLimits,
+    options.logger,
   );
 
   return {
@@ -152,10 +157,18 @@ export function createFolderDownloadWorkerComposition(
   };
 }
 
-export function createObjectDeletionWorkerComposition(db: Database, s3Config: S3Config) {
+export function createObjectDeletionWorkerComposition(
+  db: Database,
+  s3Config: S3Config,
+  options: { readonly logger?: AppLogger } = {},
+) {
   const storage = new S3ObjectStorage(s3Config);
   const objectDeletionRepository = new PostgresObjectDeletionRepository(db);
-  const objectDeletionProcessor = new ObjectDeletionProcessor(objectDeletionRepository, storage);
+  const objectDeletionProcessor = new ObjectDeletionProcessor(
+    objectDeletionRepository,
+    storage,
+    options.logger,
+  );
 
   return {
     objectDeletionProcessor,

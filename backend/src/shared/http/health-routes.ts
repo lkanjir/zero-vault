@@ -1,6 +1,10 @@
 import express, { type Router } from 'express';
+import { defaultLogger, type AppLogger } from '../logging/logger.js';
 
-export function createHealthRouter(checkReadiness: () => Promise<void>): Router {
+export function createHealthRouter(
+  checkReadiness: () => Promise<void>,
+  logger: AppLogger = defaultLogger,
+): Router {
   const router = express.Router();
 
   router.get('/health', (_req, res) => {
@@ -15,7 +19,7 @@ export function createHealthRouter(checkReadiness: () => Promise<void>): Router 
       await checkReadiness();
       res.status(200).json({ status: 'ok' });
     } catch (error) {
-      console.error('Readiness check failed', { error });
+      logger.error({ error }, 'Readiness check failed');
       res.status(503).json({ status: 'unavailable' });
     }
   });

@@ -4,41 +4,49 @@ import { getErrorDefinition } from '../errors/api/error-catalog.js';
 import type { ErrorResponse } from '../errors/api/error-response.js';
 import { RateLimitStoreUnavailableError } from '../errors/http/rate-limit-store-unavailable-error.js';
 import { StorageError } from '../errors/storage/storage-error.js';
+import { defaultLogger, type AppLogger } from '../logging/logger.js';
 
-export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next) => {
-  if (res.headersSent) {
-    next(error);
-    return;
-  }
+export function createErrorHandler(logger: AppLogger = defaultLogger): ErrorRequestHandler {
+  return (error: unknown, req, res, next) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
 
-  const appError = normalizeError(error);
-  const definition = getErrorDefinition(appError.code);
+    const appError = normalizeError(error);
+    const definition = getErrorDefinition(appError.code);
 
-  if (definition.status >= 500) {
-    console.error('HTTP request failed', {
-      requestId: req.id,
-      method: req.method,
-      path: req.path,
-      status: definition.status,
+    if (definition.status >= 500) {
+      logger.error(
+        {
+          requestId: req.id,
+          method: req.method,
+          path: req.path,
+          status: definition.status,
+          code: appError.code,
+          context: appError.options.context,
+          error: appError.options.cause ?? error,
+        },
+        'HTTP request failed',
+      );
+    }
+
+    for (const [name, value] of Object.entries(definition.headers ?? {})) {
+      res.setHeader(name, value);
+    }
+
+    const response = {
       code: appError.code,
-      context: appError.options.context,
-      error: appError.options.cause ?? error,
-    });
-  }
+      message: definition.message,
+      requestId: req.id,
+      ...(appError.options.details !== undefined ? { details: appError.options.details } : {}),
+    } as const satisfies ErrorResponse;
 
-  for (const [name, value] of Object.entries(definition.headers ?? {})) {
-    res.setHeader(name, value);
-  }
+    res.status(definition.status).json(response);
+  };
+}
 
-  const response = {
-    code: appError.code,
-    message: definition.message,
-    requestId: req.id,
-    ...(appError.options.details !== undefined ? { details: appError.options.details } : {}),
-  } as const satisfies ErrorResponse;
-
-  res.status(definition.status).json(response);
-};
+export const errorHandler: ErrorRequestHandler = createErrorHandler();
 
 function normalizeError(error: unknown): AppError {
   if (isBodyParserError(error, 'entity.parse.failed', 400)) {

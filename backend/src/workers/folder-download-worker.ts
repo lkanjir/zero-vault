@@ -6,30 +6,34 @@ import {
   loadS3Config,
 } from '../config.js';
 import { createDatabase } from '../db/db-client.js';
+import { createLogger } from '../shared/logging/logger.js';
 import { registerGracefulShutdown, runShutdownSteps } from '../shared/runtime/graceful-shutdown.js';
 import { startWorkerLoop } from '../shared/runtime/worker-loop.js';
 
 loadDotenv();
 
+const logger = createLogger({ service: 'folder-download-worker' });
 const database = createDatabase(loadDbConfig());
 const composition = createFolderDownloadWorkerComposition(database.db, loadS3Config(), {
   folderDownloadLimits: loadFolderDownloadLimitsConfig(),
+  logger,
 });
 
 const folderDownloadLoop = startWorkerLoop({
   processNext: (signal) => composition.folderDownloadProcessor.processNext(signal),
   onJobProcessed: () => {
-    console.info('Folder download job processed');
+    logger.info('Folder download job processed');
   },
   onError: (error) => {
-    console.error('Folder download worker execution failed', { error });
+    logger.error({ error }, 'Folder download worker execution failed');
   },
 });
 
 registerGracefulShutdown({
   name: 'Folder download worker',
+  logger,
   onShutdown: () =>
     runShutdownSteps([() => folderDownloadLoop.stopAndDrain(), () => database.close()]),
 });
 
-console.info('Folder download worker started');
+logger.info('Folder download worker started');

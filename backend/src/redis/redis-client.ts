@@ -1,6 +1,7 @@
 import { createClient } from 'redis';
 import type { RedisReply } from 'rate-limit-redis';
 import type { RedisConfig } from '../config.js';
+import { defaultLogger, type AppLogger } from '../shared/logging/logger.js';
 
 const REDIS_CONNECT_TIMEOUT_MS = 5_000;
 const REDIS_CLOSE_TIMEOUT_MS = 2_000;
@@ -20,7 +21,10 @@ export type RedisHandle = {
   readonly close: () => Promise<void>;
 };
 
-export function createRedisClient(redisConfig: RedisConfig): RedisHandle {
+export function createRedisClient(
+  redisConfig: RedisConfig,
+  logger: AppLogger = defaultLogger,
+): RedisHandle {
   const client = createClient({
     url: redisConfig.url,
     disableOfflineQueue: true,
@@ -37,7 +41,7 @@ export function createRedisClient(redisConfig: RedisConfig): RedisHandle {
   });
 
   client.on('error', (error: unknown) => {
-    console.error('Redis client error', { error });
+    logger.error({ error }, 'Redis client error');
   });
 
   return {

@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import cron, { type ScheduledTask } from 'node-cron';
+import { defaultLogger, type AppLogger } from '../logging/logger.js';
 
 export type ShutdownSignal = 'SIGTERM' | 'SIGINT';
 
@@ -15,6 +16,7 @@ export type GracefulShutdownOptions = {
   readonly signals?: readonly ShutdownSignal[];
   readonly processTarget?: SignalSource;
   readonly exit?: (code: number) => void;
+  readonly logger?: AppLogger;
 };
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 25_000;
@@ -25,6 +27,7 @@ export function registerGracefulShutdown(options: GracefulShutdownOptions): () =
   const signals = options.signals ?? DEFAULT_SIGNALS;
   const processTarget = options.processTarget ?? process;
   const exit = options.exit ?? ((code: number) => process.exit(code));
+  const logger = options.logger ?? defaultLogger;
 
   let shutdownPromise: Promise<void> | null = null;
 
@@ -33,7 +36,7 @@ export function registerGracefulShutdown(options: GracefulShutdownOptions): () =
       return;
     }
 
-    console.info(`${options.name} shutting down`, { signal });
+    logger.info({ signal }, `${options.name} shutting down`);
 
     shutdownPromise = (async () => {
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
@@ -47,10 +50,10 @@ export function registerGracefulShutdown(options: GracefulShutdownOptions): () =
         });
 
         await Promise.race([options.onShutdown(), timeoutPromise]);
-        console.info(`${options.name} shut down gracefully`, { signal });
+        logger.info({ signal }, `${options.name} shut down gracefully`);
         exit(0);
       } catch (error) {
-        console.error(`${options.name} failed to shut down cleanly`, { signal, error });
+        logger.error({ signal, error }, `${options.name} failed to shut down cleanly`);
         exit(1);
       } finally {
         if (timeoutHandle !== undefined) {

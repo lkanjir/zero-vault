@@ -7,6 +7,7 @@ import type {
   FolderArchiveEntry,
   FolderDownload,
 } from '../../src/folder/download/folder-download.js';
+import type { AppLogger } from '../../src/shared/logging/logger.js';
 
 const NOW = new Date('2026-07-28T10:00:00.000Z');
 const MANIFEST: FolderArchiveEntry[] = [
@@ -22,6 +23,7 @@ const MANIFEST: FolderArchiveEntry[] = [
 describe('FolderDownloadProcessor', () => {
   let repository: MockProxy<FolderDownloadRepository>;
   let archiver: MockProxy<FolderArchiver>;
+  let logger: MockProxy<AppLogger>;
   let processor: FolderDownloadProcessor;
 
   beforeEach(() => {
@@ -29,7 +31,8 @@ describe('FolderDownloadProcessor', () => {
     vi.setSystemTime(NOW);
     repository = mock<FolderDownloadRepository>();
     archiver = mock<FolderArchiver>();
-    processor = new FolderDownloadProcessor(repository, archiver);
+    logger = mock<AppLogger>();
+    processor = new FolderDownloadProcessor(repository, archiver, undefined, logger);
   });
 
   afterEach(() => {
@@ -87,16 +90,18 @@ describe('FolderDownloadProcessor', () => {
     repository.getArchiveManifest.mockResolvedValue(MANIFEST);
     archiver.create.mockResolvedValue({ sizeBytes: 321 });
     repository.completeArchiveAttempt.mockResolvedValue('stale');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     await expect(processor.processNext()).resolves.toBe(true);
 
     expect(repository.markFailed).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith('Folder download attempt is no longer active', {
-      downloadId: download.downloadId,
-      attemptCount: download.attemptCount,
-      archiveObjectKey: `${download.archiveObjectKey}/${download.attemptCount}.zip`,
-    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      {
+        downloadId: download.downloadId,
+        attemptCount: download.attemptCount,
+        archiveObjectKey: `${download.archiveObjectKey}/${download.attemptCount}.zip`,
+      },
+      'Folder download attempt is no longer active',
+    );
   });
 
   it('marks an active attempt failed when archive creation fails', async () => {
@@ -106,7 +111,6 @@ describe('FolderDownloadProcessor', () => {
     repository.getArchiveManifest.mockResolvedValue(MANIFEST);
     archiver.create.mockRejectedValue(archiveError);
     repository.markFailed.mockResolvedValue(true);
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(processor.processNext()).resolves.toBe(true);
 
@@ -117,13 +121,16 @@ describe('FolderDownloadProcessor', () => {
       failureCode: 'archive_creation_failed',
       finishedAt: NOW,
     });
-    expect(log).toHaveBeenCalledWith('Folder download processing failed', {
-      downloadId: download.downloadId,
-      attemptCount: download.attemptCount,
-      failureCode: 'archive_creation_failed',
-      markedFailed: true,
-      error: archiveError,
-    });
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        downloadId: download.downloadId,
+        attemptCount: download.attemptCount,
+        failureCode: 'archive_creation_failed',
+        markedFailed: true,
+        error: archiveError,
+      },
+      'Folder download processing failed',
+    );
   });
 
   it('marks the download as folder_unavailable when the archive manifest is empty', async () => {
@@ -131,7 +138,6 @@ describe('FolderDownloadProcessor', () => {
     repository.claimNext.mockResolvedValue(download);
     repository.getArchiveManifest.mockResolvedValue([]);
     repository.markFailed.mockResolvedValue(true);
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(processor.processNext()).resolves.toBe(true);
 
@@ -143,12 +149,15 @@ describe('FolderDownloadProcessor', () => {
       failureCode: 'folder_unavailable',
       finishedAt: NOW,
     });
-    expect(log).toHaveBeenCalledWith('Folder download processing failed', {
-      downloadId: download.downloadId,
-      attemptCount: download.attemptCount,
-      failureCode: 'folder_unavailable',
-      markedFailed: true,
-    });
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        downloadId: download.downloadId,
+        attemptCount: download.attemptCount,
+        failureCode: 'folder_unavailable',
+        markedFailed: true,
+      },
+      'Folder download processing failed',
+    );
   });
 
   it('renews the lease periodically while archiving and stops after completion', async () => {
@@ -208,8 +217,6 @@ describe('FolderDownloadProcessor', () => {
         );
       });
     });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-
     const processPromise = processor.processNext();
 
     await vi.advanceTimersByTimeAsync(5 * 60 * 1_000);
@@ -218,10 +225,13 @@ describe('FolderDownloadProcessor', () => {
     expect(capturedSignal?.aborted).toBe(true);
     expect(repository.markFailed).not.toHaveBeenCalled();
     expect(repository.completeArchiveAttempt).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith('Folder download lease lost; aborting archive creation', {
-      downloadId: download.downloadId,
-      attemptCount: download.attemptCount,
-    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      {
+        downloadId: download.downloadId,
+        attemptCount: download.attemptCount,
+      },
+      'Folder download lease lost; aborting archive creation',
+    );
   });
 
   it('does not claim work when the external signal is already aborted', async () => {
@@ -246,7 +256,6 @@ describe('FolderDownloadProcessor', () => {
         signal?.addEventListener('abort', () => reject(new Error('shutdown')), { once: true });
       });
     });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const processPromise = processor.processNext(shutdownController.signal);
     await Promise.resolve();
@@ -263,10 +272,13 @@ describe('FolderDownloadProcessor', () => {
     });
     expect(repository.markFailed).not.toHaveBeenCalled();
     expect(repository.completeArchiveAttempt).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith('Folder download processing aborted due to worker shutdown', {
-      downloadId: download.downloadId,
-      attemptCount: download.attemptCount,
-    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      {
+        downloadId: download.downloadId,
+        attemptCount: download.attemptCount,
+      },
+      'Folder download processing aborted due to worker shutdown',
+    );
   });
 
   it('ignores an in-flight renewLease returning false after archive completion starts', async () => {
@@ -289,7 +301,6 @@ describe('FolderDownloadProcessor', () => {
           resolveArchive = resolve;
         }),
     );
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const processPromise = processor.processNext();
     await vi.advanceTimersByTimeAsync(5 * 60 * 1_000);
@@ -303,7 +314,7 @@ describe('FolderDownloadProcessor', () => {
     resolveRenewal(false);
     await expect(processPromise).resolves.toBe(true);
 
-    expect(warn).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('does not mark an uploaded archive failed when persisting its completion fails', async () => {
@@ -320,10 +331,15 @@ describe('FolderDownloadProcessor', () => {
   });
 
   it('re-enforces max archive file count before streaming and marks the job failed', async () => {
-    const boundedProcessor = new FolderDownloadProcessor(repository, archiver, {
-      maxFiles: 1,
-      maxTotalBytes: 1_000,
-    });
+    const boundedProcessor = new FolderDownloadProcessor(
+      repository,
+      archiver,
+      {
+        maxFiles: 1,
+        maxTotalBytes: 1_000,
+      },
+      logger,
+    );
     const download = makeDownload();
     repository.claimNext.mockResolvedValue(download);
     repository.getArchiveManifest.mockResolvedValue([
@@ -332,7 +348,6 @@ describe('FolderDownloadProcessor', () => {
       { kind: 'file', pathParts: ['Documents', 'b.txt'], objectKey: 'k2', sizeBytes: 10 },
     ]);
     repository.markFailed.mockResolvedValue(true);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(boundedProcessor.processNext()).resolves.toBe(true);
 
@@ -347,10 +362,15 @@ describe('FolderDownloadProcessor', () => {
   });
 
   it('re-enforces max total archive size before streaming and marks the job failed', async () => {
-    const boundedProcessor = new FolderDownloadProcessor(repository, archiver, {
-      maxFiles: 10,
-      maxTotalBytes: 100,
-    });
+    const boundedProcessor = new FolderDownloadProcessor(
+      repository,
+      archiver,
+      {
+        maxFiles: 10,
+        maxTotalBytes: 100,
+      },
+      logger,
+    );
     const download = makeDownload();
     repository.claimNext.mockResolvedValue(download);
     repository.getArchiveManifest.mockResolvedValue([
@@ -359,7 +379,6 @@ describe('FolderDownloadProcessor', () => {
       { kind: 'file', pathParts: ['Documents', 'b.txt'], objectKey: 'k2', sizeBytes: 41 },
     ]);
     repository.markFailed.mockResolvedValue(true);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(boundedProcessor.processNext()).resolves.toBe(true);
 

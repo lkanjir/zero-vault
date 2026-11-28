@@ -9,8 +9,9 @@ import { createFilesRouter } from './files/files-routes.js';
 import { createEntryRouter } from './entry/entry-routes.js';
 import { createFolderRouter } from './folder/folder-routes.js';
 import { requestContext } from './shared/http/request-context.js';
-import { errorHandler } from './shared/http/error-handler.js';
+import { createErrorHandler } from './shared/http/error-handler.js';
 import { createHealthRouter } from './shared/http/health-routes.js';
+import { defaultLogger, type AppLogger } from './shared/logging/logger.js';
 import { createPublicConfigRouter } from './shared/http/config-routes.js';
 import { createIpRateLimiter } from './shared/http/rate-limit/ip-rate-limiter.js';
 import type { RateLimitStoreFactory } from './shared/http/rate-limit/rate-limit-store.js';
@@ -30,6 +31,7 @@ export type CreateAppOptions = {
   readonly config: ApiConfig;
   readonly database: DatabaseHandle;
   readonly redis: RedisHandle;
+  readonly logger?: AppLogger;
   readonly rateLimitStoreFactory?: RateLimitStoreFactory;
   readonly globalIpRateLimiter?: RequestHandler;
 };
@@ -38,6 +40,7 @@ export function createApp({
   config,
   database,
   redis,
+  logger = defaultLogger,
   rateLimitStoreFactory: customRateLimitStoreFactory,
   globalIpRateLimiter: customGlobalIpRateLimiter,
 }: CreateAppOptions): Express {
@@ -74,7 +77,7 @@ export function createApp({
   app.use(
     createHealthRouter(async () => {
       await Promise.all([database.checkConnection(), redis.checkConnection()]);
-    }),
+    }, logger),
   );
 
   app.use('/api', (_req, res, next) => {
@@ -131,7 +134,7 @@ export function createApp({
   );
 
   app.use(routeNotFound);
-  app.use(errorHandler);
+  app.use(createErrorHandler(logger));
 
   return app;
 }

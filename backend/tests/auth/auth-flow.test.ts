@@ -130,7 +130,6 @@ describe('upload authentication', () => {
     expect(checkDb).toHaveBeenCalledOnce();
     expect(checkRedis).toHaveBeenCalledOnce();
 
-    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     checkRedis.mockRejectedValueOnce(new Error('redis unavailable'));
 
     const failedResponse = await request(readyApp).get('/ready');

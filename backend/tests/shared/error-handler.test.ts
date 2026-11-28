@@ -1,48 +1,50 @@
+import { Writable } from 'node:stream';
 import express from 'express';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 import z from 'zod';
 import { AppError } from '../../src/shared/errors/api/app-error.js';
 import { errorCatalog, type ErrorCode } from '../../src/shared/errors/api/error-catalog.js';
 import type { ErrorResponse } from '../../src/shared/errors/api/error-response.js';
 import { RateLimitStoreUnavailableError } from '../../src/shared/errors/http/rate-limit-store-unavailable-error.js';
 import { StorageUnavailableError } from '../../src/shared/errors/storage/storage-unavailable-error.js';
-import { errorHandler } from '../../src/shared/http/error-handler.js';
+import { createErrorHandler } from '../../src/shared/http/error-handler.js';
 import { requestContext } from '../../src/shared/http/request-context.js';
 import { routeNotFound } from '../../src/shared/http/route-not-found.js';
+import { createLogger, type AppLogger } from '../../src/shared/logging/logger.js';
+import { REDACTED } from '../../src/shared/logging/redact.js';
 import { validateRequest } from '../../src/shared/validation/validate-request.js';
 
 const UNEXPECTED_ERROR = new Error('Sensitive database failure');
 const PROVIDER_ERROR = new Error('Sensitive provider failure');
 
 describe('HTTP error contract', () => {
-  beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  });
+  let logger: MockProxy<AppLogger>;
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  beforeEach(() => {
+    logger = mock<AppLogger>();
   });
 
   it('serializes AppError and applies catalog headers', async () => {
-    const response = await request(createTestApp()).get('/invalid-token');
+    const response = await request(createTestApp(logger)).get('/invalid-token');
 
     expectErrorResponse(response, 'invalid_access_token');
     expect(response.headers['www-authenticate']).toBe('Bearer error="invalid_token"');
   });
 
   it('returns invalid_json for malformed JSON', async () => {
-    const response = await request(createTestApp())
+    const response = await request(createTestApp(logger))
       .post('/echo')
       .set('Content-Type', 'application/json')
       .send('{"name":');
 
     expectErrorResponse(response, 'invalid_json');
-    expect(console.error).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('returns request_body_too_large when the JSON limit is exceeded', async () => {
-    const response = await request(createTestApp())
+    const response = await request(createTestApp(logger))
       .post('/echo')
       .send({ value: 'a'.repeat(17 * 1024) });
 
@@ -50,7 +52,7 @@ describe('HTTP error contract', () => {
   });
 
   it('returns sanitized validation details', async () => {
-    const response = await request(createTestApp()).post('/validated').send({ name: 'a' });
+    const response = await request(createTestApp(logger)).post('/validated').send({ name: 'a' });
     const body = response.body as ErrorResponse;
 
     expectErrorResponse(response, 'invalid_request_body');
@@ -64,14 +66,13 @@ describe('HTTP error contract', () => {
   });
 
   it('normalizes unexpected errors without leaking their message', async () => {
-    const response = await request(createTestApp())
+    const response = await request(createTestApp(logger))
       .get('/unexpected-error?search=sensitive-file-name')
       .set('Authorization', 'Bearer sensitive-access-token');
 
     expectErrorResponse(response, 'internal_server_error');
     expect(JSON.stringify(response.body)).not.toContain('Sensitive database failure');
-    expect(console.error).toHaveBeenCalledExactlyOnceWith(
-      'HTTP request failed',
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         requestId: response.headers['x-request-id'],
         method: 'GET',
@@ -80,37 +81,40 @@ describe('HTTP error contract', () => {
         code: 'internal_server_error',
         error: UNEXPECTED_ERROR,
       }),
+      'HTTP request failed',
     );
 
-    const serializedLog = JSON.stringify(vi.mocked(console.error).mock.calls);
+    const serializedLog = JSON.stringify(logger.error.mock.calls);
     expect(serializedLog).not.toContain('sensitive-file-name');
     expect(serializedLog).not.toContain('sensitive-access-token');
   });
 
   it('logs safe AppError context and the internal cause for infrastructure failures', async () => {
-    const response = await request(createTestApp()).get('/provider-unavailable');
+    const response = await request(createTestApp(logger)).get('/provider-unavailable');
 
     expectErrorResponse(response, 'authentication_service_unavailable');
-    expect(console.error).toHaveBeenCalledExactlyOnceWith('HTTP request failed', {
-      requestId: response.headers['x-request-id'],
-      method: 'GET',
-      path: '/provider-unavailable',
-      status: 503,
-      code: 'authentication_service_unavailable',
-      context: {
-        providerOperation: 'fetch_jwks',
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      {
+        requestId: response.headers['x-request-id'],
+        method: 'GET',
+        path: '/provider-unavailable',
+        status: 503,
+        code: 'authentication_service_unavailable',
+        context: {
+          providerOperation: 'fetch_jwks',
+        },
+        error: PROVIDER_ERROR,
       },
-      error: PROVIDER_ERROR,
-    });
+      'HTTP request failed',
+    );
     expect(JSON.stringify(response.body)).not.toContain('Sensitive provider failure');
   });
 
   it('maps StorageError failures centrally to storage_unavailable without leaking details', async () => {
-    const response = await request(createTestApp()).get('/storage-unavailable');
+    const response = await request(createTestApp(logger)).get('/storage-unavailable');
 
     expectErrorResponse(response, 'storage_unavailable');
-    expect(console.error).toHaveBeenCalledExactlyOnceWith(
-      'HTTP request failed',
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         requestId: response.headers['x-request-id'],
         method: 'GET',
@@ -122,28 +126,59 @@ describe('HTTP error contract', () => {
           storageOperation: 'create_download_url',
         },
       }),
+      'HTTP request failed',
     );
     expect(JSON.stringify(response.body)).not.toContain('Sensitive storage failure');
   });
 
   it('maps RateLimitStoreUnavailableError (direct and wrapped) to 503 service_unavailable', async () => {
-    const direct = await request(createTestApp()).get('/rate-limit-store-unavailable');
+    const direct = await request(createTestApp(logger)).get('/rate-limit-store-unavailable');
     expectErrorResponse(direct, 'service_unavailable');
     expect(JSON.stringify(direct.body)).not.toContain('Sensitive redis failure');
 
-    const wrapped = await request(createTestApp()).get('/rate-limit-store-wrapped');
+    const wrapped = await request(createTestApp(logger)).get('/rate-limit-store-wrapped');
     expectErrorResponse(wrapped, 'service_unavailable');
     expect(JSON.stringify(wrapped.body)).not.toContain('Sensitive redis failure');
   });
 
   it('returns the JSON contract for an unknown route', async () => {
-    const response = await request(createTestApp()).get('/does-not-exist');
+    const response = await request(createTestApp(logger)).get('/does-not-exist');
 
     expectErrorResponse(response, 'route_not_found');
   });
+
+  it('redacts connection strings and presigned URLs when logging 5xx errors with the structured logger', async () => {
+    const lines: string[] = [];
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        lines.push(String(chunk));
+        callback();
+      },
+    });
+    const realLogger = createLogger({ service: 'api', level: 'info', destination });
+
+    const app = express();
+    app.use(requestContext);
+    app.get('/leaky-error', () => {
+      throw new Error(
+        'Failed query on postgresql://api:super-secret-pw@app-db:5432/zerovault after calling https://s3.example.com/bucket/key?X-Amz-Signature=deadbeef&X-Amz-Credential=AKIASECRET',
+      );
+    });
+    app.use(createErrorHandler(realLogger));
+
+    const response = await request(app).get('/leaky-error');
+
+    expectErrorResponse(response, 'internal_server_error');
+    const output = lines.join('');
+    expect(output).not.toContain('super-secret-pw');
+    expect(output).not.toContain('deadbeef');
+    expect(output).not.toContain('AKIASECRET');
+    expect(output).toContain(`postgresql://${REDACTED}@app-db:5432/zerovault`);
+    expect(output).toContain(`https://s3.example.com/bucket/key?${REDACTED}`);
+  });
 });
 
-function createTestApp() {
+function createTestApp(logger: AppLogger) {
   const app = express();
 
   app.use(requestContext);
@@ -191,7 +226,7 @@ function createTestApp() {
     });
   });
   app.use(routeNotFound);
-  app.use(errorHandler);
+  app.use(createErrorHandler(logger));
 
   return app;
 }

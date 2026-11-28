@@ -4,6 +4,7 @@ import type { ObjectDeletionJob } from '../../src/object-deletion/object-deletio
 import { ObjectDeletionProcessor } from '../../src/object-deletion/object-deletion-processor.js';
 import type { ObjectDeletionRepository } from '../../src/object-deletion/object-deletion-repository.js';
 import { StorageUnavailableError } from '../../src/shared/errors/storage/storage-unavailable-error.js';
+import type { AppLogger } from '../../src/shared/logging/logger.js';
 import type { ObjectStorage } from '../../src/storage/object-storage.js';
 
 const NOW = new Date('2026-07-28T10:00:00.000Z');
@@ -11,6 +12,7 @@ const NOW = new Date('2026-07-28T10:00:00.000Z');
 describe('ObjectDeletionProcessor', () => {
   let repository: MockProxy<ObjectDeletionRepository>;
   let storage: MockProxy<ObjectStorage>;
+  let logger: MockProxy<AppLogger>;
   let processor: ObjectDeletionProcessor;
 
   beforeEach(() => {
@@ -18,7 +20,8 @@ describe('ObjectDeletionProcessor', () => {
     vi.setSystemTime(NOW);
     repository = mock<ObjectDeletionRepository>();
     storage = mock<ObjectStorage>();
-    processor = new ObjectDeletionProcessor(repository, storage);
+    logger = mock<AppLogger>();
+    processor = new ObjectDeletionProcessor(repository, storage, logger);
   });
 
   afterEach(() => {
@@ -91,7 +94,6 @@ describe('ObjectDeletionProcessor', () => {
     repository.claimNext.mockResolvedValue(job);
     repository.reschedule.mockResolvedValue(true);
     storage.abortMultipartUpload.mockRejectedValue(storageError);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(processor.processNext()).resolves.toBe(true);
 
@@ -102,6 +104,7 @@ describe('ObjectDeletionProcessor', () => {
       availableAt: new Date(NOW.getTime() + 30_000),
       errorCode: 'storage_unavailable',
     });
+    expect(logger.error).toHaveBeenCalledOnce();
   });
 
   it('reschedules a storage failure with the initial backoff', async () => {
@@ -113,7 +116,6 @@ describe('ObjectDeletionProcessor', () => {
     repository.claimNext.mockResolvedValue(job);
     repository.reschedule.mockResolvedValue(true);
     storage.deleteObject.mockRejectedValue(storageError);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(processor.processNext()).resolves.toBe(true);
 
@@ -124,6 +126,7 @@ describe('ObjectDeletionProcessor', () => {
       errorCode: 'storage_unavailable',
     });
     expect(repository.complete).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledOnce();
   });
 
   it('uses exponential backoff for repeated unexpected failures', async () => {
@@ -131,7 +134,6 @@ describe('ObjectDeletionProcessor', () => {
     repository.claimNext.mockResolvedValue(job);
     repository.reschedule.mockResolvedValue(true);
     storage.deleteObject.mockRejectedValue(new Error('unexpected'));
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await processor.processNext();
 
@@ -141,6 +143,7 @@ describe('ObjectDeletionProcessor', () => {
       availableAt: new Date(NOW.getTime() + 4 * 60_000),
       errorCode: 'unexpected_error',
     });
+    expect(logger.error).toHaveBeenCalledOnce();
   });
 
   it('caps deletion retry backoff at one hour before maxAttempts', async () => {
@@ -148,7 +151,6 @@ describe('ObjectDeletionProcessor', () => {
     repository.claimNext.mockResolvedValue(job);
     repository.reschedule.mockResolvedValue(true);
     storage.deleteObject.mockRejectedValue(new Error('unexpected'));
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await processor.processNext();
 
@@ -159,6 +161,7 @@ describe('ObjectDeletionProcessor', () => {
       errorCode: 'unexpected_error',
     });
     expect(repository.markFailed).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledOnce();
   });
 
   it('marks a deletion job permanently failed once maxAttempts is reached', async () => {
@@ -170,7 +173,6 @@ describe('ObjectDeletionProcessor', () => {
     repository.claimNext.mockResolvedValue(job);
     repository.markFailed.mockResolvedValue(true);
     storage.deleteObject.mockRejectedValue(storageError);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(processor.processNext()).resolves.toBe(true);
 
@@ -182,6 +184,7 @@ describe('ObjectDeletionProcessor', () => {
     });
     expect(repository.reschedule).not.toHaveBeenCalled();
     expect(repository.complete).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledOnce();
   });
 });
 

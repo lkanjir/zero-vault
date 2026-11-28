@@ -1,6 +1,7 @@
 import { createMaintenanceWorkerComposition } from '../composition-root.js';
 import { loadDbConfig, loadDotenv } from '../config.js';
 import { createDatabase } from '../db/db-client.js';
+import { createLogger } from '../shared/logging/logger.js';
 import {
   registerGracefulShutdown,
   runShutdownSteps,
@@ -10,6 +11,7 @@ import {
 loadDotenv();
 
 const BATCH_SIZE = 100;
+const logger = createLogger({ service: 'maintenance-worker' });
 const database = createDatabase(loadDbConfig());
 const composition = createMaintenanceWorkerComposition(database.db);
 
@@ -20,13 +22,11 @@ const uploadCleanupTask = scheduleManagedCronTask({
       await composition.uploadCleanupService.cleanExpiredUploads(BATCH_SIZE);
 
     if (expiredUploadCount > 0) {
-      console.info('Expired uploads queued for deletion', {
-        expiredUploadCount,
-      });
+      logger.info({ expiredUploadCount }, 'Expired uploads queued for deletion');
     }
   },
   onError: (error) => {
-    console.error('Upload cleanup failed', { error });
+    logger.error({ error }, 'Upload cleanup failed');
   },
 });
 
@@ -37,13 +37,11 @@ const folderDownloadCleanupTask = scheduleManagedCronTask({
       await composition.folderDownloadCleanupService.cleanExpiredDownloads(BATCH_SIZE);
 
     if (expiredArchiveCount > 0) {
-      console.info('Expired folder archives queued for deletion', {
-        expiredArchiveCount,
-      });
+      logger.info({ expiredArchiveCount }, 'Expired folder archives queued for deletion');
     }
   },
   onError: (error) => {
-    console.error('Folder download cleanup failed', { error });
+    logger.error({ error }, 'Folder download cleanup failed');
   },
 });
 
@@ -54,19 +52,17 @@ const fileGrantMaintenanceTask = scheduleManagedCronTask({
       await composition.fileGrantMaintenanceService.maintainPendingGrants(BATCH_SIZE);
 
     if (activatedCount > 0 || deletedCount > 0) {
-      console.info('Pending file grants maintained', {
-        activatedCount,
-        deletedCount,
-      });
+      logger.info({ activatedCount, deletedCount }, 'Pending file grants maintained');
     }
   },
   onError: (error) => {
-    console.error('File grant maintenance failed', { error });
+    logger.error({ error }, 'File grant maintenance failed');
   },
 });
 
 registerGracefulShutdown({
   name: 'Maintenance worker',
+  logger,
   onShutdown: () =>
     runShutdownSteps([
       async () => {
@@ -80,4 +76,4 @@ registerGracefulShutdown({
     ]),
 });
 
-console.info('Maintenance worker started');
+logger.info('Maintenance worker started');

@@ -3,6 +3,7 @@ import type { ObjectDeletionJob } from './object-deletion-job.js';
 import type { ObjectDeletionRepository } from './object-deletion-repository.js';
 import { clamp } from '../shared/utils/clamp.js';
 import { StorageUnavailableError } from '../shared/errors/storage/storage-unavailable-error.js';
+import { defaultLogger, type AppLogger } from '../shared/logging/logger.js';
 
 const LEASE_DURATION_MS = 60 * 1000;
 const BASE_RETRY_DELAY_MS = 30 * 1000;
@@ -13,6 +14,7 @@ export class ObjectDeletionProcessor {
   constructor(
     private readonly repository: ObjectDeletionRepository,
     private readonly storage: ObjectStorage,
+    private readonly logger: AppLogger = defaultLogger,
   ) {}
 
   async processNext(signal?: AbortSignal): Promise<boolean> {
@@ -60,10 +62,13 @@ export class ObjectDeletionProcessor {
     });
 
     if (!completed) {
-      console.warn('Object deletion - attempt no longer active', {
-        jobId: job.id,
-        attemptCount: job.attemptCount,
-      });
+      this.logger.warn(
+        {
+          jobId: job.id,
+          attemptCount: job.attemptCount,
+        },
+        'Object deletion - attempt no longer active',
+      );
     }
   }
 
@@ -79,14 +84,17 @@ export class ObjectDeletionProcessor {
       errorCode,
     });
 
-    console.error('Object deletion permanently failed after max attempts', {
-      jobId: job.id,
-      reason: job.reason,
-      attemptCount: job.attemptCount,
-      errorCode,
-      markedFailed,
-      error,
-    });
+    this.logger.error(
+      {
+        jobId: job.id,
+        reason: job.reason,
+        attemptCount: job.attemptCount,
+        errorCode,
+        markedFailed,
+        error,
+      },
+      'Object deletion permanently failed after max attempts',
+    );
   }
 
   private async reschedule(
@@ -102,13 +110,16 @@ export class ObjectDeletionProcessor {
       errorCode,
     });
 
-    console.error('Object deletion failed', {
-      jobId: job.id,
-      reason: job.reason,
-      attemptCount: job.attemptCount,
-      rescheduled,
-      error,
-    });
+    this.logger.error(
+      {
+        jobId: job.id,
+        reason: job.reason,
+        attemptCount: job.attemptCount,
+        rescheduled,
+        error,
+      },
+      'Object deletion failed',
+    );
   }
 
   private retryDelay(attemptCount: number): number {

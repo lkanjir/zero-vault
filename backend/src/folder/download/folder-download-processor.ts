@@ -3,6 +3,7 @@ import {
   DEFAULT_FOLDER_DOWNLOAD_MAX_TOTAL_BYTES,
   type FolderDownloadLimitsConfig,
 } from '../../config.js';
+import { defaultLogger, type AppLogger } from '../../shared/logging/logger.js';
 import type { CreateFolderArchiveResult, FolderArchiver } from './folder-archiver.js';
 import type { FolderDownloadRepository } from './folder-download-repository.js';
 import type { FolderDownload } from './folder-download.js';
@@ -25,6 +26,7 @@ export class FolderDownloadProcessor {
     private readonly repository: FolderDownloadRepository,
     private readonly archiver: FolderArchiver,
     private readonly limits: FolderDownloadLimitsConfig = DEFAULT_FOLDER_DOWNLOAD_LIMITS,
+    private readonly logger: AppLogger = defaultLogger,
   ) {}
 
   async processNext(signal?: AbortSignal): Promise<boolean> {
@@ -79,19 +81,25 @@ export class FolderDownloadProcessor {
         })
         .then((renewed) => {
           if (!renewed && !state.finalizing) {
-            console.warn('Folder download lease lost; aborting archive creation', {
-              downloadId: download.downloadId,
-              attemptCount: download.attemptCount,
-            });
+            this.logger.warn(
+              {
+                downloadId: download.downloadId,
+                attemptCount: download.attemptCount,
+              },
+              'Folder download lease lost; aborting archive creation',
+            );
             leaseController.abort(new Error('Folder download lease lost'));
           }
         })
         .catch((error: unknown) => {
-          console.error('Folder download lease renewal failed', {
-            downloadId: download.downloadId,
-            attemptCount: download.attemptCount,
-            error,
-          });
+          this.logger.error(
+            {
+              downloadId: download.downloadId,
+              attemptCount: download.attemptCount,
+              error,
+            },
+            'Folder download lease renewal failed',
+          );
         })
         .finally(() => {
           if (state.activeRenewal === renewal) {
@@ -175,10 +183,13 @@ export class FolderDownloadProcessor {
 
         if (externalSignal?.aborted) {
           await releaseOnShutdown();
-          console.warn('Folder download processing aborted due to worker shutdown', {
-            downloadId: download.downloadId,
-            attemptCount: download.attemptCount,
-          });
+          this.logger.warn(
+            {
+              downloadId: download.downloadId,
+              attemptCount: download.attemptCount,
+            },
+            'Folder download processing aborted due to worker shutdown',
+          );
           return;
         }
 
@@ -200,11 +211,14 @@ export class FolderDownloadProcessor {
       });
 
       if (outcome === 'stale') {
-        console.warn('Folder download attempt is no longer active', {
-          downloadId: download.downloadId,
-          attemptCount: download.attemptCount,
-          archiveObjectKey,
-        });
+        this.logger.warn(
+          {
+            downloadId: download.downloadId,
+            attemptCount: download.attemptCount,
+            archiveObjectKey,
+          },
+          'Folder download attempt is no longer active',
+        );
       }
     } finally {
       stopLeaseRenewal();
@@ -220,11 +234,14 @@ export class FolderDownloadProcessor {
         leaseExpiresAt: new Date(),
       });
     } catch (error) {
-      console.error('Failed to release folder download lease on shutdown', {
-        downloadId: download.downloadId,
-        attemptCount: download.attemptCount,
-        error,
-      });
+      this.logger.error(
+        {
+          downloadId: download.downloadId,
+          attemptCount: download.attemptCount,
+          error,
+        },
+        'Failed to release folder download lease on shutdown',
+      );
     }
   }
 
@@ -240,12 +257,15 @@ export class FolderDownloadProcessor {
       finishedAt: new Date(),
     });
 
-    console.error('Folder download processing failed', {
-      downloadId: download.downloadId,
-      attemptCount: download.attemptCount,
-      failureCode,
-      markedFailed,
-      ...(error !== undefined ? { error } : {}),
-    });
+    this.logger.error(
+      {
+        downloadId: download.downloadId,
+        attemptCount: download.attemptCount,
+        failureCode,
+        markedFailed,
+        ...(error !== undefined ? { error } : {}),
+      },
+      'Folder download processing failed',
+    );
   }
 }

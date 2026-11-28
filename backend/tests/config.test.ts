@@ -14,10 +14,11 @@ import {
   loadS3Config,
   loadUploadLimitsConfig,
 } from '../src/config.js';
+import { defaultLogger } from '../src/shared/logging/logger.js';
 
 describe('modular environment config loaders', () => {
   beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(defaultLogger, 'error').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -258,6 +259,6 @@ describe('modular environment config loaders', () => {
     expect(() => loadOidcConfig({ OIDC_ISSUER: 'not-a-url' })).toThrow(
       'Invalid OIDC environment configuration',
     );
-    expect(console.error).toHaveBeenCalledTimes(2);
+    expect(defaultLogger.error).toHaveBeenCalledTimes(2);
   });
 });

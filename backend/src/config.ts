@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import dotenv from 'dotenv';
 import * as z from 'zod';
+import { defaultLogger, type AppLogger } from './shared/logging/logger.js';
 
 const requiredTrimmedString = z.string().trim().min(1);
 
@@ -255,11 +256,18 @@ function parseEnv<Schema extends z.ZodType>(
   schema: Schema,
   env: NodeJS.ProcessEnv,
   scope: string,
+  logger: AppLogger = defaultLogger,
 ): z.output<Schema> {
   const result = schema.safeParse(env);
 
   if (!result.success) {
-    console.error(z.prettifyError(result.error));
+    logger.error(
+      {
+        scope,
+        validationError: z.prettifyError(result.error),
+      },
+      'Invalid environment configuration',
+    );
     throw new Error(`Invalid ${scope} environment configuration`);
   }
 
