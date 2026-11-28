@@ -26,6 +26,13 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
     return this.authorizeLockedEntry(tx, eq(entries.publicId, input.entryPublicId), 'share', input);
   }
 
+  authorizeForReadByDbId(
+    input: AuthorizeEntryByDbIdInput,
+    tx: TransactionContext,
+  ): Promise<AuthorizedEntry> {
+    return this.authorizeLockedEntry(tx, eq(entries.id, input.entryDbId), 'share', input);
+  }
+
   authorizeForUpdate(input: AuthorizeEntryInput, tx: TransactionContext): Promise<AuthorizedEntry> {
     return this.authorizeLockedEntry(
       tx,

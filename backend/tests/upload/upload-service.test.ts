@@ -406,7 +406,7 @@ describe('UploadService', () => {
     );
   });
 
-  it('returns an already completed upload without reading object storage or re-auditing', async () => {
+  it('authorizes reading a completed upload without mutating or re-auditing it', async () => {
     const intent = makeCompletedIntent();
     const completedFile = makeCompletedFile();
 
@@ -416,6 +416,11 @@ describe('UploadService', () => {
 
     const result = await service.completeUpload(USER, intent.uploadId);
 
+    expect(entryAuthorizer.authorizeForReadByDbId).toHaveBeenCalledExactlyOnceWith(
+      { actorUserId: USER.id, entryDbId: intent.fileId, actions: ['entry:read'] },
+      tx,
+    );
+    expect(repo.findCompletedFileByIntentId).toHaveBeenCalledExactlyOnceWith(intent.id, tx);
     expect(result).toStrictEqual({
       kind: 'file',
       id: completedFile.publicId,
@@ -424,6 +429,22 @@ describe('UploadService', () => {
       sizeBytes: completedFile.sizeBytes,
       updatedAt: completedFile.updatedAt.toISOString(),
     });
+    expect(storage.headObject).not.toHaveBeenCalled();
+    expect(repo.completeCreateIntent).not.toHaveBeenCalled();
+    expect(repo.completeReplaceIntent).not.toHaveBeenCalled();
+    expect(auditRepo.record).not.toHaveBeenCalled();
+  });
+
+  it('does not load completed upload metadata when read access is denied', async () => {
+    const intent = makeCompletedIntent();
+    const error = new AppError('entry_not_found');
+    repo.findByUserAndUploadId.mockResolvedValue(intent);
+    repo.findByUserAndUploadIdForUpdate.mockResolvedValue(intent);
+    entryAuthorizer.authorizeForReadByDbId.mockRejectedValue(error);
+
+    await expect(service.completeUpload(USER, intent.uploadId)).rejects.toBe(error);
+
+    expect(repo.findCompletedFileByIntentId).not.toHaveBeenCalled();
     expect(storage.headObject).not.toHaveBeenCalled();
     expect(auditRepo.record).not.toHaveBeenCalled();
   });

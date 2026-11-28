@@ -581,6 +581,71 @@ describe('PostgresIntentRepository and UploadService transactions', () => {
     expect(await database.select().from(auditEvents)).toHaveLength(0);
   });
 
+  it('returns a completed replacement only while the creator can still read the file', async () => {
+    const owner = await createUser();
+    const editor = await createUser();
+    const target = await createFile(owner.id, {
+      name: 'shared.pdf',
+      objectKey: 'objects/shared-original',
+    });
+    const grantCreatedAt = new Date(Date.now() - 60_000);
+    await database.insert(fileGrants).values({
+      fileId: target.entry.id,
+      recipientUserId: editor.id,
+      recipientEmail: editor.email,
+      createdByUserId: owner.id,
+      permission: 'editor',
+      createdAt: grantCreatedAt,
+    });
+
+    const replacement = makeReplacementIntent(editor.id, target.entry.id);
+    await saveReplaceIntent(replacement);
+    const uploadId = replacement.upload.uploadId;
+    const completed = await uploadService.completeUpload(editor, uploadId);
+
+    const matchesGrant = eq(fileGrants.fileId, target.entry.id);
+    const matchesEntry = eq(entries.id, target.entry.id);
+    await database.update(fileGrants).set({ permission: 'viewer' }).where(matchesGrant);
+    await database.update(entries).set({ name: 'current.pdf' }).where(matchesEntry);
+    await expect(uploadService.completeUpload(editor, uploadId)).resolves.toStrictEqual({
+      ...completed,
+      name: 'current.pdf',
+    });
+
+    const expiresAt = new Date(grantCreatedAt.getTime() + 30_000);
+    await database.update(fileGrants).set({ expiresAt }).where(matchesGrant);
+    await expect(uploadService.completeUpload(editor, uploadId)).rejects.toMatchObject({
+      code: 'entry_not_found',
+    });
+    await database.update(fileGrants).set({ expiresAt: null }).where(matchesGrant);
+
+    await database.update(entries).set({ deletedAt: new Date() }).where(matchesEntry);
+    await expect(uploadService.completeUpload(editor, uploadId)).rejects.toMatchObject({
+      code: 'entry_not_found',
+    });
+    await database.update(entries).set({ deletedAt: null }).where(matchesEntry);
+
+    await database.delete(fileGrants).where(matchesGrant);
+    await expect(uploadService.completeUpload(editor, uploadId)).rejects.toMatchObject({
+      code: 'entry_not_found',
+    });
+
+    const [storedFile] = await database
+      .select()
+      .from(files)
+      .where(eq(files.entryId, target.entry.id));
+    expect(storedFile).toMatchObject({
+      contentVersion: 2,
+      objectKey: replacement.upload.objectKey,
+    });
+    expect(await database.select().from(auditEvents)).toMatchObject([
+      { action: 'file.content_replaced', actorUserId: editor.id, entryId: target.entry.id },
+    ]);
+    expect(await database.select().from(objectDeletionJobs)).toMatchObject([
+      { objectKey: target.file.objectKey, reason: 'replaced_file' },
+    ]);
+  });
+
   it('completes a multipart create upload storing composite_sha256 and a multipart replace upload', async () => {
     const user = await createUser();
     const part1Sha = 'a'.repeat(64);

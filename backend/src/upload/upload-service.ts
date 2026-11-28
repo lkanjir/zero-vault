@@ -634,11 +634,21 @@ export class UploadService {
     }
 
     switch (lockedIntent.status) {
-      case 'completed':
+      case 'completed': {
+        if (lockedIntent.fileId === null) {
+          throw new Error('Completed upload intent is missing fileId');
+        }
+
+        await this.entryAuthorizer.authorizeForReadByDbId(
+          { actorUserId: user.id, entryDbId: lockedIntent.fileId, actions: ['entry:read'] },
+          tx,
+        );
+
         return {
           kind: 'completed',
           file: await this.intentRepo.findCompletedFileByIntentId(lockedIntent.id, tx),
         };
+      }
       case 'expired':
         return { kind: 'expired' };
       case 'aborted':

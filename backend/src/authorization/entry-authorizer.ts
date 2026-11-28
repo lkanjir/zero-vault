@@ -33,6 +33,10 @@ export type ReauthorizeParentForCreateInput = {
 
 export interface EntryAuthorizer {
   authorizeForRead(input: AuthorizeEntryInput, tx: TransactionContext): Promise<AuthorizedEntry>;
+  authorizeForReadByDbId(
+    input: AuthorizeEntryByDbIdInput,
+    tx: TransactionContext,
+  ): Promise<AuthorizedEntry>;
   authorizeForUpdate(input: AuthorizeEntryInput, tx: TransactionContext): Promise<AuthorizedEntry>;
   authorizeForUpdateByDbId(
     input: AuthorizeEntryByDbIdInput,
