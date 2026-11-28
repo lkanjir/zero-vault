@@ -1,5 +1,6 @@
 x-zero-vault-db-env: &zero-vault-db-env
   DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
 
 x-zero-vault-s3-env: &zero-vault-s3-env
   S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT is required}
@@ -18,10 +19,13 @@ x-zero-vault-runtime: &zero-vault-runtime
   image: zero-vault-app:${ZERO_VAULT_IMAGE_TAG:-latest}
   init: true
   restart: unless-stopped
-
-  networks:
-    - default
-    - zero-vault-internal
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
 
   stop_grace_period: 30s
 
@@ -29,14 +33,15 @@ services:
   app-db:
     image: postgres:18
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
     environment:
       POSTGRES_DB: ${METADATA_DB_NAME:-zerovault}
-      POSTGRES_USER: ${METADATA_DB_USER:-api}
-      POSTGRES_PASSWORD: ${METADATA_DB_PASSWORD:?METADATA_DB_PASSWORD is required}
+      POSTGRES_USER: ${METADATA_DB_MIGRATION_USER:-migrator}
+      POSTGRES_PASSWORD: ${METADATA_DB_MIGRATION_PASSWORD:?METADATA_DB_MIGRATION_PASSWORD is required}
 
     networks:
-      - default
       - zero-vault-internal
 
     volumes:
@@ -56,6 +61,17 @@ services:
   redis:
     image: redis:8.8.3-alpine
     restart: unless-stopped
+    user: redis
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
 
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
@@ -82,9 +98,18 @@ services:
     <<: *zero-vault-runtime
     restart: "no"
     command: ["node", "backend/dist/db/migrate.js"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+
+    networks:
+      - zero-vault-internal
 
     environment:
-      <<: *zero-vault-db-env
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required}
+      DB_RUNTIME_USER: ${METADATA_DB_RUNTIME_USER:-zero_vault_app}
+      DB_RUNTIME_PASSWORD: ${METADATA_DB_RUNTIME_PASSWORD:?METADATA_DB_RUNTIME_PASSWORD is required}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
 
     depends_on:
       app-db:
@@ -93,6 +118,13 @@ services:
   app:
     <<: *zero-vault-runtime
     command: ["node", "backend/dist/server.js"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+
+    networks:
+      - default
+      - zero-vault-internal
 
     environment:
       <<: [*zero-vault-db-env, *zero-vault-s3-env]
@@ -137,6 +169,12 @@ services:
   maintenance-worker:
     <<: *zero-vault-runtime
     command: ["node", "backend/dist/workers/maintenance-worker.js"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+
+    networks:
+      - zero-vault-internal
 
     environment:
       <<: *zero-vault-db-env
@@ -150,6 +188,13 @@ services:
   folder-download-worker:
     <<: *zero-vault-runtime
     command: ["node", "backend/dist/workers/folder-download-worker.js"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+
+    networks:
+      - default
+      - zero-vault-internal
 
     environment:
       <<: [*zero-vault-db-env, *zero-vault-s3-env]
@@ -165,6 +210,13 @@ services:
   object-deletion-worker:
     <<: *zero-vault-runtime
     command: ["node", "backend/dist/workers/object-deletion-worker.js"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+
+    networks:
+      - default
+      - zero-vault-internal
 
     environment:
       <<: [*zero-vault-db-env, *zero-vault-s3-env]
