@@ -99,6 +99,8 @@ describe('compose.deploy.yaml security hardening', () => {
       const serviceBlock = getBlock(composeContent, `  ${service}:`);
       expect(serviceBlock).toContain('*zero-vault-db-env');
       expect(serviceBlock).not.toContain('MIGRATION_DATABASE_URL');
+      expect(serviceBlock).not.toContain('METADATA_DB_MIGRATION_USER');
+      expect(serviceBlock).not.toContain('METADATA_DB_MIGRATION_PASSWORD');
       expect(serviceBlock).not.toContain('DB_RUNTIME_PASSWORD');
     }
   });

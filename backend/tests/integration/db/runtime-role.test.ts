@@ -176,10 +176,14 @@ describe('least-privilege runtime database role', () => {
   });
 
   it('is idempotent, rotates passwords, and revokes any previously escalated privileges', async () => {
-    // Escalate privileges manually to verify re-running ensureRuntimeRole strips them back
+    // Escalate privileges manually (both direct and via PUBLIC) to verify re-running ensureRuntimeRole strips them back
     await migrationDb.db.execute(sql.raw(`ALTER ROLE "${RUNTIME_USER}" WITH CREATEDB CREATEROLE`));
     await migrationDb.db.execute(
       sql.raw(`GRANT TRUNCATE ON TABLE public.entries TO "${RUNTIME_USER}"`),
+    );
+    await migrationDb.db.execute(sql.raw(`GRANT TRUNCATE ON TABLE public.entries TO PUBLIC`));
+    await migrationDb.db.execute(
+      sql.raw(`GRANT UPDATE ON SEQUENCE public.entries_id_seq TO PUBLIC`),
     );
 
     const secondResult = await ensureRuntimeRole(migrationDb.db, {
@@ -223,6 +227,14 @@ describe('least-privilege runtime database role', () => {
         caught = error;
       }
       expect(getPgErrorCode(caught)).toBe('42501');
+
+      let seqCaught: unknown;
+      try {
+        await rotatedDb.db.execute(sql`SELECT setval('public.entries_id_seq', 88888)`);
+      } catch (error) {
+        seqCaught = error;
+      }
+      expect(getPgErrorCode(seqCaught)).toBe('42501');
     } finally {
       await rotatedDb.close();
     }
@@ -232,6 +244,64 @@ describe('least-privilege runtime database role', () => {
       username: RUNTIME_USER,
     });
     expect(syncOnlyResult).toStrictEqual({ created: false, username: RUNTIME_USER });
+  });
+
+  it('supports passwordless grant synchronization under a non-superuser database owner', async () => {
+    const nonSuperOwner = 'managed_migrator';
+    const managedRuntime = 'managed_runtime_app';
+
+    await migrationDb.db.execute(
+      sql.raw(
+        `CREATE ROLE "${nonSuperOwner}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD 'owner-pass'`,
+      ),
+    );
+    await migrationDb.db.execute(
+      sql.raw(
+        `CREATE ROLE "${managedRuntime}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD 'runtime-pass'`,
+      ),
+    );
+    await migrationDb.db.execute(sql.raw(`CREATE DATABASE managed_zv OWNER "${nonSuperOwner}"`));
+
+    const ownerUrl = new URL(container.getConnectionUri());
+    ownerUrl.pathname = '/managed_zv';
+    ownerUrl.username = nonSuperOwner;
+    ownerUrl.password = 'owner-pass';
+
+    const ownerDb = createDatabase({ connectionString: ownerUrl.toString() });
+    try {
+      await ownerDb.db.execute(
+        sql`CREATE TABLE public.sample_items (id serial primary key, label text not null)`,
+      );
+      await ownerDb.db.execute(sql`GRANT TRUNCATE ON TABLE public.sample_items TO PUBLIC`);
+
+      const result = await ensureRuntimeRole(ownerDb.db, { username: managedRuntime });
+      expect(result).toStrictEqual({ created: false, username: managedRuntime });
+
+      const managedRuntimeUrl = new URL(ownerUrl.toString());
+      managedRuntimeUrl.username = managedRuntime;
+      managedRuntimeUrl.password = 'runtime-pass';
+
+      const runtimeDb = createDatabase({ connectionString: managedRuntimeUrl.toString() });
+      try {
+        await runtimeDb.db.execute(sql`INSERT INTO public.sample_items (label) VALUES ('ok')`);
+        const rows = await runtimeDb.db.execute<{ label: string }>(
+          sql`SELECT label FROM public.sample_items`,
+        );
+        expect(rows.rows).toStrictEqual([{ label: 'ok' }]);
+
+        let caught: unknown;
+        try {
+          await runtimeDb.db.execute(sql`TRUNCATE TABLE public.sample_items`);
+        } catch (error) {
+          caught = error;
+        }
+        expect(getPgErrorCode(caught)).toBe('42501');
+      } finally {
+        await runtimeDb.close();
+      }
+    } finally {
+      await ownerDb.close();
+    }
   });
 
   it('rejects configuring the migration user as the runtime user or syncing a missing role without password', async () => {

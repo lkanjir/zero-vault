@@ -110,6 +110,7 @@ export async function ensureRuntimeRole(
       await tx.execute(sql.raw(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA drizzle FROM ${roleIdent}`));
     }
 
+    await tx.execute(sql.raw(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC`));
     await tx.execute(sql.raw(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roleIdent}`));
     await tx.execute(
       sql.raw(
@@ -117,9 +118,15 @@ export async function ensureRuntimeRole(
       ),
     );
 
+    await tx.execute(sql.raw(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC`));
     await tx.execute(sql.raw(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdent}`));
     await tx.execute(sql.raw(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${roleIdent}`));
 
+    await tx.execute(
+      sql.raw(
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${currentUserIdent} IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC`,
+      ),
+    );
     await tx.execute(
       sql.raw(
         `ALTER DEFAULT PRIVILEGES FOR ROLE ${currentUserIdent} IN SCHEMA public REVOKE ALL ON TABLES FROM ${roleIdent}`,
@@ -128,6 +135,11 @@ export async function ensureRuntimeRole(
     await tx.execute(
       sql.raw(
         `ALTER DEFAULT PRIVILEGES FOR ROLE ${currentUserIdent} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${roleIdent}`,
+      ),
+    );
+    await tx.execute(
+      sql.raw(
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${currentUserIdent} IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC`,
       ),
     );
     await tx.execute(
