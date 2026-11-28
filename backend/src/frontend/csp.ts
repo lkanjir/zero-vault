@@ -33,20 +33,10 @@ export function createFrontendCsp(origins: FrontendCspOrigins): RequestHandler {
     directives: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'", (_req, res) => `'nonce-${getCspNonce(res)}'`],
-      styleSrc: [
-        "'self'",
-        'https://fonts.googleapis.com',
-        (_req, res) => `'nonce-${getCspNonce(res)}'`,
-      ],
-      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      styleSrc: ["'self'", (_req, res) => `'nonce-${getCspNonce(res)}'`],
+      fontSrc: ["'self'"],
       imgSrc: ["'self'", 'data:'],
-      connectSrc: [
-        "'self'",
-        origins.oidcOrigin,
-        origins.storageOrigin,
-        'https://fonts.googleapis.com',
-        'https://fonts.gstatic.com',
-      ],
+      connectSrc: ["'self'", origins.oidcOrigin, origins.storageOrigin],
       frameSrc: [origins.oidcOrigin],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],

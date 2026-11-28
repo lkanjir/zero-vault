@@ -42,10 +42,13 @@ describe('frontend routes', () => {
     expect(firstNonce).not.toBe(secondNonce);
     expect(first.text.split(firstNonce)).toHaveLength(3);
     expect(policy).toContain(`script-src 'self' 'nonce-${firstNonce}'`);
-    expect(policy).toContain(`style-src 'self' https://fonts.googleapis.com 'nonce-${firstNonce}'`);
+    expect(policy).toContain(`style-src 'self' 'nonce-${firstNonce}'`);
+    expect(policy).toContain("font-src 'self'");
     expect(policy).toContain('connect-src');
     expect(policy).toContain('http://localhost:8080');
     expect(policy).toContain('http://localhost:4566');
+    expect(policy).not.toContain('fonts.googleapis.com');
+    expect(policy).not.toContain('fonts.gstatic.com');
     expect(policy).toContain('trusted-types angular angular#bundler');
     expect(policy).toContain("require-trusted-types-for 'script'");
   });
