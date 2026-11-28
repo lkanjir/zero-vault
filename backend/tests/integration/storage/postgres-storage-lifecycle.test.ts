@@ -1060,6 +1060,88 @@ describe('PostgreSQL storage lifecycle', () => {
     });
   });
 
+  describe('shared file capabilities', () => {
+    it.each([
+      { permission: 'viewer', canEdit: false },
+      { permission: 'editor', canEdit: true },
+    ] as const)(
+      'advertises the operations allowed for a shared file $permission',
+      async ({ permission, canEdit }) => {
+        const owner = toDomainUser(await createUser());
+        const recipient = toDomainUser(await createUser());
+        const file = await createFile(owner.id, null, 'shared.txt', 'objects/shared');
+        const destination = await createFolder(owner.id, 'Destination');
+        const downloadService = new FileDownloadService(
+          unitOfWork,
+          entryAuthorizer,
+          fileRepository,
+          auditRepository,
+          createStubStorage(),
+        );
+        await sharingService.shareFile(owner, file.publicId, {
+          recipientEmail: recipient.email,
+          permission,
+          expiresAt: null,
+        });
+
+        const page = await sharingService.listSharedFiles(recipient, { cursor: null, limit: 50 });
+        expect(page.items).toMatchObject([
+          {
+            id: file.publicId,
+            access: {
+              accessLevel: permission,
+              capabilities: {
+                download: true,
+                rename: canEdit,
+                replaceContent: canEdit,
+                move: false,
+                delete: false,
+                manageSharing: false,
+              },
+            },
+          },
+        ]);
+
+        await expect(
+          downloadService.createDownloadUrl(recipient, file.publicId),
+        ).resolves.toMatchObject({
+          fileId: file.publicId,
+        });
+        const rename = entryService.updateEntry(recipient, file.publicId, { name: 'renamed.txt' });
+        if (canEdit) {
+          await expect(rename).resolves.toMatchObject({ id: file.publicId, name: 'renamed.txt' });
+        } else {
+          await expect(rename).rejects.toMatchObject({ code: 'authorization_denied' });
+        }
+
+        const replace = uploadService.createReplacementUpload(recipient, file.publicId, {
+          contentType: 'text/plain',
+          size: 12,
+          sha256: SHA256,
+        });
+        if (canEdit) {
+          await expect(replace).resolves.toMatchObject({ uploadMode: 'single' });
+        } else {
+          await expect(replace).rejects.toMatchObject({ code: 'authorization_denied' });
+        }
+
+        await expect(
+          entryService.updateEntry(recipient, file.publicId, { parentId: destination.publicId }),
+        ).rejects.toMatchObject({ code: 'authorization_denied' });
+        await expect(entryService.deleteEntry(recipient, file.publicId)).rejects.toMatchObject({
+          code: 'authorization_denied',
+        });
+        await expect(
+          sharingService.shareFile(recipient, file.publicId, {
+            recipientEmail: 'another-recipient@example.com',
+            permission: 'viewer',
+            expiresAt: null,
+          }),
+        ).rejects.toMatchObject({ code: 'authorization_denied' });
+      },
+    );
+  });
+
   describe('download transactional consistency', () => {
     it('commits folder download creation and audit event atomically', async () => {
       const owner = await createUser();

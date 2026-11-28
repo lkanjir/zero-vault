@@ -3,7 +3,7 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuditRepository } from '../../../src/audit/audit-repository.js';
 import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repository.js';
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
@@ -505,6 +505,120 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
         firstPage.some((firstRecord) => firstRecord.file.id === record.file.id),
       ),
     ).toBe(false);
+  });
+
+  it('matches direct read authorization across shared-file cursor pages', async () => {
+    const firstOwner = await createUser('first-owner@example.com');
+    const secondOwner = await createUser('second-owner@example.com');
+    const inactiveOwner = await createUser('inactive-owner@example.com');
+    const otherRecipient = await createUser('other@example.com');
+    const recipientEmail = 'recipient@example.com';
+    const listedAt = PENDING_DEADLINE;
+
+    async function createSharedFile(
+      ownerId: number,
+      name: string,
+      email: string,
+      expiresAt: Date | null = null,
+    ) {
+      const file = await createFile(ownerId, name);
+      const grant = await saveGrant({
+        fileId: file.id,
+        createdByUserId: ownerId,
+        recipientEmail: email,
+        permission: 'viewer',
+        expiresAt,
+      });
+      return { file, grant };
+    }
+
+    const pending = await createSharedFile(firstOwner.id, '00-pending.txt', recipientEmail);
+    const recipient = await createUser(recipientEmail);
+    const first = await createSharedFile(firstOwner.id, 'Alpha.txt', recipient.email);
+    const second = await createSharedFile(
+      secondOwner.id,
+      'alpha.txt',
+      recipient.email,
+      new Date(listedAt.getTime() + 1),
+    );
+    const last = await createSharedFile(firstOwner.id, 'Zulu.txt', recipient.email);
+    const expired = await createSharedFile(firstOwner.id, 'Bravo.txt', recipient.email, listedAt);
+    const deleted = await createSharedFile(firstOwner.id, 'Charlie.txt', recipient.email);
+    const inactive = await createSharedFile(inactiveOwner.id, 'Delta.txt', recipient.email);
+    const other = await createSharedFile(firstOwner.id, 'Echo.txt', otherRecipient.email);
+    const own = await createFile(recipient.id, 'Owned.txt');
+    await database
+      .update(entries)
+      .set({ deletedAt: listedAt })
+      .where(eq(entries.id, deleted.file.id));
+    await database.update(users).set({ deletedAt: listedAt }).where(eq(users.id, inactiveOwner.id));
+
+    const candidates = [
+      first,
+      second,
+      last,
+      pending,
+      expired,
+      deleted,
+      inactive,
+      other,
+      { file: own, grant: null },
+    ];
+    const expectedIds = [first.file.publicId, second.file.publicId, last.file.publicId];
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(listedAt);
+      const readableSharedIds: string[] = [];
+      for (const { file, grant } of candidates) {
+        const readable = await unitOfWork
+          .run((tx) =>
+            entryAuthorizer.authorizeForRead(
+              { actorUserId: recipient.id, entryPublicId: file.publicId, actions: ['entry:read'] },
+              tx,
+            ),
+          )
+          .then(
+            () => true,
+            (error: unknown) => {
+              expect(error).toMatchObject({ code: 'entry_not_found' });
+              return false;
+            },
+          );
+
+        if (readable && grant?.recipientUserId === recipient.id) {
+          readableSharedIds.push(file.publicId);
+        }
+      }
+      expect(readableSharedIds).toStrictEqual(expectedIds);
+
+      const firstPage = await sharingService.listSharedFiles(recipient, { cursor: null, limit: 1 });
+      const secondPage = await sharingService.listSharedFiles(recipient, {
+        cursor: firstPage.page.nextCursor,
+        limit: 1,
+      });
+      const lastPage = await sharingService.listSharedFiles(recipient, {
+        cursor: secondPage.page.nextCursor,
+        limit: 1,
+      });
+      expect(
+        [firstPage, secondPage, lastPage].map((page) => page.items.map((item) => item.id)),
+      ).toStrictEqual(readableSharedIds.map((id) => [id]));
+      for (const { page } of [firstPage, secondPage]) {
+        expect(page).toMatchObject({ limit: 1, hasMore: true });
+        expect(page.nextCursor).toBeTypeOf('string');
+      }
+      expect(lastPage.page).toStrictEqual({ limit: 1, hasMore: false, nextCursor: null });
+
+      await expect(
+        sharingService.listSharedFiles(firstOwner, { cursor: null, limit: 1 }),
+      ).resolves.toStrictEqual({
+        items: [],
+        page: { limit: 1, hasMore: false, nextCursor: null },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('revokes both active and pending grants and records audit events', async () => {
