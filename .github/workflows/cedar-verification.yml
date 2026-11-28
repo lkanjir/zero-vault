@@ -1,0 +1,25 @@
+name: Cedar policy verification
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Install Cedar verification tools
+        run: bash backend/scripts/install-cedar-verification-tools.sh "$RUNNER_TEMP/cedar-tools"
+      - name: Verify the file authorization policy
+        working-directory: backend
+        env:
+          CEDAR: ${{ runner.temp }}/cedar-tools/cedar
+          CVC5: ${{ runner.temp }}/cedar-tools/cvc5
+        run: npm run verify:cedar
