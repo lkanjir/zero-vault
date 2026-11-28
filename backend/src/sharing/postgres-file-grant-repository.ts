@@ -318,6 +318,7 @@ export class PostgresFileGrantRepository implements FileGrantRepository {
           eq(fileGrants.recipientUserId, query.recipientUserId),
           eq(entries.kind, 'file'),
           isNull(entries.deletedAt),
+          isNull(users.deletedAt),
           or(isNull(fileGrants.expiresAt), gt(fileGrants.expiresAt, query.listedAt)),
           cursorFilter,
         ),

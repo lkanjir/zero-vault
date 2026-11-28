@@ -378,10 +378,12 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
     const owner = await createUser('owner@example.com');
     const recipient = await createUser('recipient@example.com');
     const otherRecipient = await createUser('other@example.com');
+    const deletedOwner = await createUser('deleted-owner@example.com');
     const visibleFile = await createFile(owner.id, 'Visible.txt');
     const expiredFile = await createFile(owner.id, 'Expired.txt');
     const deletedFile = await createFile(owner.id, 'Deleted.txt');
     const otherFile = await createFile(owner.id, 'Other.txt');
+    const deletedOwnerFile = await createFile(deletedOwner.id, 'DeletedOwner.txt');
     const listedAt = new Date('2026-08-02T10:00:00.000Z');
 
     await saveGrant({
@@ -412,10 +414,18 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
       permission: 'viewer',
       expiresAt: null,
     });
+    await saveGrant({
+      fileId: deletedOwnerFile.id,
+      createdByUserId: deletedOwner.id,
+      recipientEmail: recipient.email,
+      permission: 'viewer',
+      expiresAt: null,
+    });
     await database
       .update(entries)
       .set({ deletedAt: listedAt })
       .where(eq(entries.id, deletedFile.id));
+    await database.update(users).set({ deletedAt: listedAt }).where(eq(users.id, deletedOwner.id));
 
     const result = await repository.listSharedFiles({
       recipientUserId: recipient.id,

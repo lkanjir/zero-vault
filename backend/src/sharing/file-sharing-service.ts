@@ -47,19 +47,6 @@ export class FileSharingService {
   async shareFile(user: User, filePublicId: string, command: ShareFileCommand): Promise<void> {
     const submittedAt = new Date();
 
-    if (command.expiresAt !== null && command.expiresAt.getTime() <= submittedAt.getTime()) {
-      throw new AppError('invalid_grant_expiry');
-    }
-
-    const maximumActivationDeadline = new Date(
-      submittedAt.getTime() + PENDING_ACTIVATION_WINDOW_MS,
-    );
-    const pendingActivationDeadline =
-      command.expiresAt !== null &&
-      command.expiresAt.getTime() < maximumActivationDeadline.getTime()
-        ? command.expiresAt
-        : maximumActivationDeadline;
-
     await this.unitOfWork.run(async (tx) => {
       const { entry: file } = await this.entryAuthorizer.authorizeForUpdate(
         {
@@ -70,9 +57,22 @@ export class FileSharingService {
         tx,
       );
 
+      if (command.expiresAt !== null && command.expiresAt.getTime() <= submittedAt.getTime()) {
+        throw new AppError('invalid_grant_expiry');
+      }
+
       if (command.recipientEmail === user.email) {
         throw new AppError('cannot_share_with_self');
       }
+
+      const maximumActivationDeadline = new Date(
+        submittedAt.getTime() + PENDING_ACTIVATION_WINDOW_MS,
+      );
+      const pendingActivationDeadline =
+        command.expiresAt !== null &&
+        command.expiresAt.getTime() < maximumActivationDeadline.getTime()
+          ? command.expiresAt
+          : maximumActivationDeadline;
 
       const savedGrant = await this.grantRepository.save(
         {
@@ -221,14 +221,6 @@ export class FileSharingService {
   ): Promise<FileShareResponse> {
     const updatedAt = new Date();
 
-    if (
-      request.expiresAt !== undefined &&
-      request.expiresAt !== null &&
-      request.expiresAt.getTime() <= updatedAt.getTime()
-    ) {
-      throw new AppError('invalid_grant_expiry');
-    }
-
     const grant = await this.unitOfWork.run(async (tx) => {
       const { entry: file } = await this.entryAuthorizer.authorizeForUpdate(
         {
@@ -238,6 +230,14 @@ export class FileSharingService {
         },
         tx,
       );
+
+      if (
+        request.expiresAt !== undefined &&
+        request.expiresAt !== null &&
+        request.expiresAt.getTime() <= updatedAt.getTime()
+      ) {
+        throw new AppError('invalid_grant_expiry');
+      }
 
       const result = await this.grantRepository.update(
         {

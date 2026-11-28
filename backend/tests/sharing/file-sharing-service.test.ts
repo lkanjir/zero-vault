@@ -180,7 +180,7 @@ describe('FileSharingService', () => {
   it.each([
     ['equal to the current time', NOW],
     ['before the current time', new Date(NOW.getTime() - 1)],
-  ])('rejects an expiry %s', async (_case, expiresAt) => {
+  ])('authorizes first and rejects an expiry %s', async (_case, expiresAt) => {
     await expect(
       service.shareFile(USER, FILE_ID, {
         recipientEmail: 'recipient@example.com',
@@ -191,7 +191,30 @@ describe('FileSharingService', () => {
       code: 'invalid_grant_expiry',
     });
 
-    expect(entryAuthorizer.authorizeForUpdate).not.toHaveBeenCalled();
+    expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
+      {
+        actorUserId: USER.id,
+        entryPublicId: FILE_ID,
+        actions: ['share:manage'],
+      },
+      tx,
+    );
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(auditRepository.record).not.toHaveBeenCalled();
+  });
+
+  it('denies shareFile with authorization error even when expiresAt is in the past', async () => {
+    const error = new AppError('entry_not_found');
+    entryAuthorizer.authorizeForUpdate.mockRejectedValue(error);
+
+    await expect(
+      service.shareFile(USER, FILE_ID, {
+        recipientEmail: 'recipient@example.com',
+        permission: 'viewer',
+        expiresAt: new Date(NOW.getTime() - 1),
+      }),
+    ).rejects.toBe(error);
+
     expect(repository.save).not.toHaveBeenCalled();
     expect(auditRepository.record).not.toHaveBeenCalled();
   });
@@ -543,16 +566,39 @@ describe('FileSharingService', () => {
   it.each([
     ['equal to the current time', NOW],
     ['before the current time', new Date(NOW.getTime() - 1)],
-  ])('rejects an updated expiry %s before calling the repository', async (_case, expiresAt) => {
+  ])(
+    'authorizes first and rejects an updated expiry %s before calling the repository',
+    async (_case, expiresAt) => {
+      await expect(
+        service.updateFileShare(USER, FILE_ID, '30000000-0000-4000-8000-000000000001', {
+          expiresAt,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_grant_expiry',
+      });
+
+      expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
+        {
+          actorUserId: USER.id,
+          entryPublicId: FILE_ID,
+          actions: ['share:manage'],
+        },
+        tx,
+      );
+      expect(repository.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('denies updateFileShare with authorization error even when expiresAt is in the past', async () => {
+    const error = new AppError('entry_not_found');
+    entryAuthorizer.authorizeForUpdate.mockRejectedValue(error);
+
     await expect(
       service.updateFileShare(USER, FILE_ID, '30000000-0000-4000-8000-000000000001', {
-        expiresAt,
+        expiresAt: new Date(NOW.getTime() - 1),
       }),
-    ).rejects.toMatchObject({
-      code: 'invalid_grant_expiry',
-    });
+    ).rejects.toBe(error);
 
-    expect(entryAuthorizer.authorizeForUpdate).not.toHaveBeenCalled();
     expect(repository.update).not.toHaveBeenCalled();
   });
 
