@@ -1,4 +1,5 @@
 import { Writable } from 'node:stream';
+import { escapeLiteral } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createLogger, resolveLogLevel } from '../../src/shared/logging/logger.js';
 import {
@@ -218,6 +219,149 @@ describe('structured logger and redaction', () => {
     expect(
       redactSensitiveString("ALTER ROLE zero_vault_app WITH LOGIN PASSWORD 'my''secret'"),
     ).toBe(`ALTER ROLE zero_vault_app WITH LOGIN PASSWORD ${REDACTED}`);
+  });
+
+  it('redacts AWS SigV4 headers, JSON-serialized headers, special-char DB URLs, relative/encoded presigned URLs, OAuth fragments, and escaped SQL passwords', () => {
+    const sigV4 =
+      'Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261128/eu-central-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature=fe5f80f77d5fa3beca038a248ff027d0445342fe2855ddc963176630326f1024';
+    const redactedSigV4 = redactSensitiveString(sigV4);
+    expect(redactedSigV4).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(redactedSigV4).not.toContain(
+      'fe5f80f77d5fa3beca038a248ff027d0445342fe2855ddc963176630326f1024',
+    );
+    expect(redactedSigV4).toBe(`Authorization: ${REDACTED}`);
+
+    const jsonHeaders = JSON.stringify({
+      authorization: 'AWS4-HMAC-SHA256 Credential=AKIA123456, Signature=deadbeef1234',
+      Authorization: 'Bearer abc',
+      cookie: 'session=mysecretcookie123',
+      'set-cookie': 'kc_session=verysecretvalue; HttpOnly; Secure',
+      requestId: 'req-keep',
+    });
+    const redactedJson = redactSensitiveString(jsonHeaders);
+    expect(redactedJson).not.toContain('AKIA123456');
+    expect(redactedJson).not.toContain('deadbeef1234');
+    expect(redactedJson).not.toContain('Bearer abc');
+    expect(redactedJson).not.toContain('mysecretcookie123');
+    expect(redactedJson).not.toContain('verysecretvalue');
+    expect(redactedJson).toContain('"requestId":"req-keep"');
+
+    for (const leakyUrl of [
+      'connect failed postgresql://migrator:1234#mysecret@app-db:5432/zerovault',
+      'connect failed postgresql://migrator:9999?mysecret@app-db:5432/zerovault',
+      'connect failed postgresql://migrator:pass)word@app-db:5432/zerovault',
+      'connect failed (postgresql://migrator:mysecret@app-db:5432/zerovault)',
+    ]) {
+      const redactedUrl = redactSensitiveString(leakyUrl);
+      expect(redactedUrl).not.toContain('mysecret');
+      expect(redactedUrl).not.toContain('pass)word');
+      expect(redactedUrl).toContain(`postgresql://${REDACTED}@app-db:5432/zerovault`);
+    }
+
+    const relativePresigned = redactSensitiveString(
+      'GET /zero-vault/users/u1/obj1?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIASECRET%2F2026&X-Amz-Signature=deadbeefcafebabe',
+    );
+    expect(relativePresigned).not.toContain('AKIASECRET');
+    expect(relativePresigned).not.toContain('deadbeefcafebabe');
+    expect(relativePresigned).toBe(`GET /zero-vault/users/u1/obj1?${REDACTED}`);
+
+    const htmlEntityPresigned = redactSensitiveString(
+      'https://s3.example.com/k?foo=1&amp;X-Amz-Signature=deadbeef123456',
+    );
+    expect(htmlEntityPresigned).not.toContain('deadbeef123456');
+
+    const percentEncodedPresigned = redactSensitiveString(
+      'https%3A%2F%2Fs3.example.com%2Fk%3FX-Amz-Signature%3Ddeadbeef123456%26X-Amz-Credential%3DAKIA789',
+    );
+    expect(percentEncodedPresigned).not.toContain('deadbeef123456');
+    expect(percentEncodedPresigned).not.toContain('AKIA789');
+
+    const oauthFragment = redactSensitiveString(
+      'Redirected to https://app.example.com/callback#access_token=eyJhbGciOiJSUzI1NiJ9.secret.sig&id_token=idsecret123&state=ok',
+    );
+    expect(oauthFragment).not.toContain('eyJhbGciOiJSUzI1NiJ9');
+    expect(oauthFragment).not.toContain('idsecret123');
+    expect(oauthFragment).toContain('state=ok');
+
+    const sqlEscapedBackslashQuote = redactSensitiveString(
+      `ALTER ROLE zero_vault_app WITH LOGIN PASSWORD ${escapeLiteral("foo\\'barsecret")}`,
+    );
+    expect(sqlEscapedBackslashQuote).not.toContain('barsecret');
+    expect(sqlEscapedBackslashQuote).not.toContain('foo');
+
+    const sqlTrailingBackslash = redactSensitiveString(
+      `ALTER ROLE zero_vault_app WITH LOGIN PASSWORD ${escapeLiteral('topsecret\\')}`,
+    );
+    expect(sqlTrailingBackslash).not.toContain('topsecret');
+  });
+
+  it('sanitizes Headers, URLSearchParams, AWS SDK credential keys, and throwing getters without crashing', () => {
+    const objectWithThrowingGetter: Record<string, unknown> = {
+      safe: 'visible',
+      headers: new Headers({
+        authorization: 'Bearer header-secret',
+        'x-request-id': 'req-1',
+      }),
+      query: new URLSearchParams({
+        'X-Amz-Signature': 'sig-secret',
+        page: '2',
+      }),
+      credentials: {
+        accessKeyId: 'AKIAKEY',
+        secretAccessKey: 'aws-secret-key',
+        sessionToken: 'aws-session-token-secret',
+      },
+      Signature: 'aws-v2-sig-secret',
+      AWSAccessKeyId: 'AKIAV2SECRET',
+      apiKey: 'my-api-key-secret',
+      clientSecret: 'my-oidc-client-secret',
+      privateKey: '-----BEGIN PRIVATE KEY-----secret',
+    };
+    Object.defineProperty(objectWithThrowingGetter, 'boom', {
+      enumerable: true,
+      get() {
+        throw new Error('getter exploded');
+      },
+    });
+
+    const sanitized = sanitizeLogValue(objectWithThrowingGetter) as Record<string, unknown>;
+    const raw = JSON.stringify(sanitized);
+
+    for (const secret of [
+      'header-secret',
+      'sig-secret',
+      'aws-secret-key',
+      'aws-session-token-secret',
+      'aws-v2-sig-secret',
+      'AKIAV2SECRET',
+      'my-api-key-secret',
+      'my-oidc-client-secret',
+      'BEGIN PRIVATE KEY',
+    ]) {
+      expect(raw).not.toContain(secret);
+    }
+
+    expect(sanitized).toMatchObject({
+      safe: 'visible',
+      boom: '[Unreadable]',
+      headers: {
+        authorization: REDACTED,
+        'x-request-id': 'req-1',
+      },
+      query: {
+        'X-Amz-Signature': REDACTED,
+        page: '2',
+      },
+      credentials: {
+        secretAccessKey: REDACTED,
+        sessionToken: REDACTED,
+      },
+      Signature: REDACTED,
+      AWSAccessKeyId: REDACTED,
+      apiKey: REDACTED,
+      clientSecret: REDACTED,
+      privateKey: REDACTED,
+    });
   });
 
   it('resolves valid LOG_LEVEL values and falls back cleanly on unknown values', () => {

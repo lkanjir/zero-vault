@@ -324,15 +324,21 @@ function parseEnv<Schema extends z.ZodType>(
   return result.data;
 }
 
-export function loadDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig {
-  const parsed = parseEnv(dbEnvSchema, env, 'database');
+export function loadDbConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): DbConfig {
+  const parsed = parseEnv(dbEnvSchema, env, 'database', logger);
   return {
     connectionString: parsed.DATABASE_URL,
   };
 }
 
-export function loadMigrationConfig(env: NodeJS.ProcessEnv = process.env): MigrationConfig {
-  const parsed = parseEnv(migrationEnvSchema, env, 'migration');
+export function loadMigrationConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): MigrationConfig {
+  const parsed = parseEnv(migrationEnvSchema, env, 'migration', logger);
   const connectionString = parsed.MIGRATION_DATABASE_URL ?? parsed.DATABASE_URL;
   if (!connectionString) {
     throw new Error('Invalid migration environment configuration');
@@ -351,22 +357,31 @@ export function loadMigrationConfig(env: NodeJS.ProcessEnv = process.env): Migra
   };
 }
 
-export function loadRedisConfig(env: NodeJS.ProcessEnv = process.env): RedisConfig {
-  const parsed = parseEnv(redisEnvSchema, env, 'Redis');
+export function loadRedisConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): RedisConfig {
+  const parsed = parseEnv(redisEnvSchema, env, 'Redis', logger);
   return {
     url: parsed.REDIS_URL,
   };
 }
 
-export function loadCursorConfig(env: NodeJS.ProcessEnv = process.env): CursorConfig {
-  const parsed = parseEnv(cursorEnvSchema, env, 'cursor');
+export function loadCursorConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): CursorConfig {
+  const parsed = parseEnv(cursorEnvSchema, env, 'cursor', logger);
   return {
     secret: parsed.CURSOR_SECRET,
   };
 }
 
-export function loadS3Config(env: NodeJS.ProcessEnv = process.env): S3Config {
-  const parsed = parseEnv(s3EnvSchema, env, 'S3');
+export function loadS3Config(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): S3Config {
+  const parsed = parseEnv(s3EnvSchema, env, 'S3', logger);
   return {
     endpoint: parsed.S3_ENDPOINT,
     publicOrigin: parsed.S3_PUBLIC_ORIGIN,
@@ -378,8 +393,11 @@ export function loadS3Config(env: NodeJS.ProcessEnv = process.env): S3Config {
   };
 }
 
-export function loadOidcConfig(env: NodeJS.ProcessEnv = process.env): OidcConfig {
-  const parsed = parseEnv(oidcEnvSchema, env, 'OIDC');
+export function loadOidcConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): OidcConfig {
+  const parsed = parseEnv(oidcEnvSchema, env, 'OIDC', logger);
   const issuerUrl = new URL(parsed.OIDC_ISSUER);
   const match = KEYCLOAK_ISSUER_PATH_REGEX.exec(issuerUrl.pathname);
 
@@ -396,8 +414,11 @@ export function loadOidcConfig(env: NodeJS.ProcessEnv = process.env): OidcConfig
   };
 }
 
-export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig {
-  const parsed = parseEnv(httpEnvSchema, env, 'HTTP');
+export function loadHttpConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): HttpConfig {
+  const parsed = parseEnv(httpEnvSchema, env, 'HTTP', logger);
   return {
     port: parsed.PORT,
     hstsEnabled: parsed.HSTS_ENABLED,
@@ -405,8 +426,11 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig
   };
 }
 
-export function loadUploadLimitsConfig(env: NodeJS.ProcessEnv = process.env): UploadLimitsConfig {
-  const parsed = parseEnv(uploadLimitsEnvSchema, env, 'upload limits');
+export function loadUploadLimitsConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): UploadLimitsConfig {
+  const parsed = parseEnv(uploadLimitsEnvSchema, env, 'upload limits', logger);
   return {
     userStorageQuotaBytes: parsed.USER_STORAGE_QUOTA_BYTES,
     maxPendingUploadIntentsPerUser: parsed.MAX_PENDING_UPLOAD_INTENTS_PER_USER,
@@ -415,23 +439,27 @@ export function loadUploadLimitsConfig(env: NodeJS.ProcessEnv = process.env): Up
 
 export function loadFolderDownloadLimitsConfig(
   env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
 ): FolderDownloadLimitsConfig {
-  const parsed = parseEnv(folderDownloadLimitsEnvSchema, env, 'folder download limits');
+  const parsed = parseEnv(folderDownloadLimitsEnvSchema, env, 'folder download limits', logger);
   return {
     maxFiles: parsed.FOLDER_DOWNLOAD_MAX_FILES,
     maxTotalBytes: parsed.FOLDER_DOWNLOAD_MAX_TOTAL_BYTES,
   };
 }
 
-export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+export function loadApiConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: AppLogger = defaultLogger,
+): ApiConfig {
   return {
-    db: loadDbConfig(env),
-    redis: loadRedisConfig(env),
-    cursor: loadCursorConfig(env),
-    s3: loadS3Config(env),
-    oidc: loadOidcConfig(env),
-    http: loadHttpConfig(env),
-    uploadLimits: loadUploadLimitsConfig(env),
-    folderDownloadLimits: loadFolderDownloadLimitsConfig(env),
+    db: loadDbConfig(env, logger),
+    redis: loadRedisConfig(env, logger),
+    cursor: loadCursorConfig(env, logger),
+    s3: loadS3Config(env, logger),
+    oidc: loadOidcConfig(env, logger),
+    http: loadHttpConfig(env, logger),
+    uploadLimits: loadUploadLimitsConfig(env, logger),
+    folderDownloadLimits: loadFolderDownloadLimitsConfig(env, logger),
   };
 }

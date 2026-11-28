@@ -96,4 +96,44 @@ export function createLogger(options: CreateLoggerOptions = {}): AppLogger {
   return wrapPinoLogger(instance);
 }
 
-export const defaultLogger: AppLogger = createLogger();
+let cachedDefaultLogger: AppLogger | null = null;
+
+function getDefaultLogger(): AppLogger {
+  cachedDefaultLogger ??= createLogger();
+  return cachedDefaultLogger;
+}
+
+function forwardDefaultLog(
+  method: 'debug' | 'info' | 'warn' | 'error' | 'fatal',
+  first: string | LogBindings,
+  second?: string,
+): void {
+  const target = getDefaultLogger();
+  if (typeof first === 'string') {
+    target[method](first);
+    return;
+  }
+
+  target[method](first, second ?? '');
+}
+
+export const defaultLogger: AppLogger = {
+  debug(first: string | LogBindings, second?: string): void {
+    forwardDefaultLog('debug', first, second);
+  },
+  info(first: string | LogBindings, second?: string): void {
+    forwardDefaultLog('info', first, second);
+  },
+  warn(first: string | LogBindings, second?: string): void {
+    forwardDefaultLog('warn', first, second);
+  },
+  error(first: string | LogBindings, second?: string): void {
+    forwardDefaultLog('error', first, second);
+  },
+  fatal(first: string | LogBindings, second?: string): void {
+    forwardDefaultLog('fatal', first, second);
+  },
+  child(bindings: LogBindings): AppLogger {
+    return getDefaultLogger().child(bindings);
+  },
+};

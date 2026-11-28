@@ -5,27 +5,42 @@ import { createLogger } from '../shared/logging/logger.js';
 import { registerGracefulShutdown, runShutdownSteps } from '../shared/runtime/graceful-shutdown.js';
 import { startWorkerLoop } from '../shared/runtime/worker-loop.js';
 
-loadDotenv();
+function startObjectDeletionWorker(): void {
+  loadDotenv();
 
-const logger = createLogger({ service: 'object-deletion-worker' });
-const database = createDatabase(loadDbConfig());
-const composition = createObjectDeletionWorkerComposition(database.db, loadS3Config(), { logger });
+  const logger = createLogger({ service: 'object-deletion-worker' });
 
-const objectDeletionLoop = startWorkerLoop({
-  processNext: (signal) => composition.objectDeletionProcessor.processNext(signal),
-  onIdle: (processedCount) => {
-    logger.info({ processedCount }, 'Object deletion jobs processed');
-  },
-  onError: (error) => {
-    logger.error({ error }, 'Object deletion worker execution failed');
-  },
-});
+  let dbConfig;
+  let s3Config;
+  try {
+    dbConfig = loadDbConfig(process.env, logger);
+    s3Config = loadS3Config(process.env, logger);
+  } catch {
+    process.exitCode = 1;
+    return;
+  }
 
-registerGracefulShutdown({
-  name: 'Object deletion worker',
-  logger,
-  onShutdown: () =>
-    runShutdownSteps([() => objectDeletionLoop.stopAndDrain(), () => database.close()]),
-});
+  const database = createDatabase(dbConfig, logger);
+  const composition = createObjectDeletionWorkerComposition(database.db, s3Config, { logger });
 
-logger.info('Object deletion worker started');
+  const objectDeletionLoop = startWorkerLoop({
+    processNext: (signal) => composition.objectDeletionProcessor.processNext(signal),
+    onIdle: (processedCount) => {
+      logger.info({ processedCount }, 'Object deletion jobs processed');
+    },
+    onError: (error) => {
+      logger.error({ error }, 'Object deletion worker execution failed');
+    },
+  });
+
+  registerGracefulShutdown({
+    name: 'Object deletion worker',
+    logger,
+    onShutdown: () =>
+      runShutdownSteps([() => objectDeletionLoop.stopAndDrain(), () => database.close()]),
+  });
+
+  logger.info('Object deletion worker started');
+}
+
+startObjectDeletionWorker();

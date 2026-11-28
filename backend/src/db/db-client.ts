@@ -4,6 +4,7 @@ import { drizzle, type NodePgDatabase, type NodePgQueryResultHKT } from 'drizzle
 import type { PgTransaction } from 'drizzle-orm/pg-core';
 import type { ExtractTablesWithRelations } from 'drizzle-orm';
 import type { DbConfig } from '../config.js';
+import { defaultLogger, type AppLogger } from '../shared/logging/logger.js';
 import * as schema from './schema.js';
 
 export type Database = NodePgDatabase<typeof schema>;
@@ -20,8 +21,14 @@ export type DatabaseHandle = {
   readonly close: () => Promise<void>;
 };
 
-export function createDatabase(dbConfig: DbConfig): DatabaseHandle {
+export function createDatabase(
+  dbConfig: DbConfig,
+  logger: AppLogger = defaultLogger,
+): DatabaseHandle {
   const pool = new Pool({ connectionString: dbConfig.connectionString });
+  pool.on('error', (error: unknown) => {
+    logger.error({ error }, 'PostgreSQL pool error');
+  });
   const db = drizzle({ client: pool, schema });
 
   return {

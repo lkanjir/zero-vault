@@ -5,30 +5,42 @@ import { createLogger } from '../shared/logging/logger.js';
 import { createDatabase } from './db-client.js';
 import { ensureRuntimeRole } from './runtime-role.js';
 
-loadDotenv();
+async function runMigrations(): Promise<void> {
+  loadDotenv();
 
-const logger = createLogger({ service: 'migrate' });
-const migrationsFolder = fileURLToPath(new URL('../../drizzle/', import.meta.url));
-const migrationConfig = loadMigrationConfig();
-const database = createDatabase(migrationConfig.db);
+  const logger = createLogger({ service: 'migrate' });
+  const migrationsFolder = fileURLToPath(new URL('../../drizzle/', import.meta.url));
 
-try {
-  logger.info('Applying database migrations');
-
-  await migrate(database.db, { migrationsFolder });
-
-  logger.info('Database migrations applied');
-
-  if (migrationConfig.runtimeRole !== null) {
-    const result = await ensureRuntimeRole(database.db, migrationConfig.runtimeRole);
-    logger.info(
-      { runtimeUser: result.username, created: result.created },
-      'Least-privilege runtime database role synchronized',
-    );
+  let migrationConfig;
+  try {
+    migrationConfig = loadMigrationConfig(process.env, logger);
+  } catch {
+    process.exitCode = 1;
+    return;
   }
-} catch (error) {
-  logger.error({ error }, 'Database migration failed');
-  process.exitCode = 1;
-} finally {
-  await database.close();
+
+  const database = createDatabase(migrationConfig.db, logger);
+
+  try {
+    logger.info('Applying database migrations');
+
+    await migrate(database.db, { migrationsFolder });
+
+    logger.info('Database migrations applied');
+
+    if (migrationConfig.runtimeRole !== null) {
+      const result = await ensureRuntimeRole(database.db, migrationConfig.runtimeRole);
+      logger.info(
+        { runtimeUser: result.username, created: result.created },
+        'Least-privilege runtime database role synchronized',
+      );
+    }
+  } catch (error) {
+    logger.error({ error }, 'Database migration failed');
+    process.exitCode = 1;
+  } finally {
+    await database.close();
+  }
 }
+
+await runMigrations();

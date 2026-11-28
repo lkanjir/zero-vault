@@ -322,4 +322,21 @@ describe('modular environment config loaders', () => {
     );
     expect(defaultLogger.error).toHaveBeenCalledTimes(2);
   });
+
+  it('logs validation errors to an injected service logger when provided', () => {
+    const customLogger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      fatal: vi.fn(),
+      child: vi.fn(),
+    };
+
+    expect(() => loadMigrationConfig({}, customLogger)).toThrow(
+      'Invalid migration environment configuration',
+    );
+    expect(customLogger.error).toHaveBeenCalledOnce();
+    expect(defaultLogger.error).not.toHaveBeenCalled();
+  });
 });

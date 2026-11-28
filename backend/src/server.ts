@@ -9,31 +9,48 @@ import {
   runShutdownSteps,
 } from './shared/runtime/graceful-shutdown.js';
 
-loadDotenv();
+async function startServer(): Promise<void> {
+  loadDotenv();
 
-const logger = createLogger({ service: 'api' });
-const apiConfig = loadApiConfig();
-const database = createDatabase(apiConfig.db);
-const redis = createRedisClient(apiConfig.redis, logger);
+  const logger = createLogger({ service: 'api' });
 
-let server: ReturnType<ReturnType<typeof createApp>['listen']>;
+  let apiConfig;
+  try {
+    apiConfig = loadApiConfig(process.env, logger);
+  } catch {
+    process.exitCode = 1;
+    return;
+  }
 
-try {
-  await redis.connect();
-  const app = createApp({ config: apiConfig, database, redis, logger });
-  server = app.listen(apiConfig.http.port, () => {
-    logger.info({ port: apiConfig.http.port }, 'Backend HTTP server listening');
+  const database = createDatabase(apiConfig.db, logger);
+  const redis = createRedisClient(apiConfig.redis, logger);
+
+  let server: ReturnType<ReturnType<typeof createApp>['listen']>;
+
+  try {
+    await redis.connect();
+    const app = createApp({ config: apiConfig, database, redis, logger });
+    server = app.listen(apiConfig.http.port, () => {
+      logger.info({ port: apiConfig.http.port }, 'Backend HTTP server listening');
+    });
+  } catch (error) {
+    logger.fatal({ error }, 'Backend HTTP server failed to start');
+    await redis.close().catch(() => undefined);
+    await database.close().catch(() => undefined);
+    process.exitCode = 1;
+    return;
+  }
+
+  registerGracefulShutdown({
+    name: 'HTTP server',
+    logger,
+    onShutdown: () =>
+      runShutdownSteps([
+        () => closeHttpServer(server),
+        () => redis.close(),
+        () => database.close(),
+      ]),
   });
-} catch (error) {
-  logger.fatal({ error }, 'Backend HTTP server failed to start');
-  await redis.close().catch(() => undefined);
-  await database.close().catch(() => undefined);
-  throw error;
 }
 
-registerGracefulShutdown({
-  name: 'HTTP server',
-  logger,
-  onShutdown: () =>
-    runShutdownSteps([() => closeHttpServer(server), () => redis.close(), () => database.close()]),
-});
+await startServer();
