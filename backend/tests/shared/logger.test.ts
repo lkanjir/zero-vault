@@ -214,6 +214,10 @@ describe('structured logger and redaction', () => {
     expect(
       redactSensitiveString('https://api.example.com/items?page=2&token=secret-tok&sort=asc'),
     ).toBe(`https://api.example.com/items?page=2&token=${REDACTED}&sort=asc`);
+
+    expect(
+      redactSensitiveString("ALTER ROLE zero_vault_app WITH LOGIN PASSWORD 'my''secret'"),
+    ).toBe(`ALTER ROLE zero_vault_app WITH LOGIN PASSWORD ${REDACTED}`);
   });
 
   it('resolves valid LOG_LEVEL values and falls back cleanly on unknown values', () => {

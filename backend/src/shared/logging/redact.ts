@@ -103,6 +103,7 @@ const FALLBACK_URL_CREDENTIALS_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^\s/@"'<>]*)
 const FALLBACK_QUERY_SECRET_PATTERN =
   /([?&](?:x-amz-[a-z0-9-]+|awsaccesskeyid|signature|password|passwd|pass|secret|token|access_token|refresh_token|id_token|sig|api_key|apikey|auth)=)[^&\s"'<>]*/gi;
 const LIBPQ_PASSWORD_PATTERN = /(\b(?:password|passwd)\s*=\s*)(?:'(?:\\'|[^'])*'|"[^"]*"|\S+)/gi;
+const SQL_PASSWORD_LITERAL_PATTERN = /(\bpassword\s+)(?:E)?'(?:''|\\'|[^'])*'/gi;
 const AUTH_HEADER_SCHEME_PATTERN =
   /(\b(?:proxy-)?authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\s,;'"}\]]+/gi;
 const AUTH_HEADER_VALUE_PATTERN = /(\b(?:proxy-)?authorization\s*[:=]\s*)[^\r\n,;]+/gi;
@@ -166,6 +167,7 @@ function redactUrlString(rawUrl: string): string {
 export function redactSensitiveString(value: string): string {
   let sanitized = value.replace(URL_CANDIDATE_PATTERN, (match) => redactUrlString(match));
   sanitized = sanitized.replace(LIBPQ_PASSWORD_PATTERN, `$1${REDACTED}`);
+  sanitized = sanitized.replace(SQL_PASSWORD_LITERAL_PATTERN, `$1${REDACTED}`);
   sanitized = sanitized.replace(AUTH_HEADER_SCHEME_PATTERN, `$1${REDACTED}`);
   sanitized = sanitized.replace(AUTH_HEADER_VALUE_PATTERN, `$1${REDACTED}`);
   sanitized = sanitized.replace(BEARER_TOKEN_PATTERN, `$1${REDACTED}`);

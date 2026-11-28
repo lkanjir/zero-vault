@@ -1,13 +1,58 @@
 import { isIP } from 'node:net';
 import dotenv from 'dotenv';
 import * as z from 'zod';
+import { isValidRuntimeRoleName, type RuntimeRoleConfig } from './db/runtime-role.js';
 import { defaultLogger, type AppLogger } from './shared/logging/logger.js';
 
 const requiredTrimmedString = z.string().trim().min(1);
 
+const optionalTrimmedString = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed && trimmed.length > 0 ? trimmed : undefined;
+  });
+
 const dbEnvSchema = z.object({
   DATABASE_URL: z.url().trim(),
 });
+
+const migrationEnvSchema = z
+  .object({
+    MIGRATION_DATABASE_URL: optionalTrimmedString.pipe(z.url().optional()),
+    DATABASE_URL: optionalTrimmedString.pipe(z.url().optional()),
+    DB_RUNTIME_USER: optionalTrimmedString.refine(
+      (value) => value === undefined || isValidRuntimeRoleName(value),
+      {
+        message:
+          'DB_RUNTIME_USER must match ^[a-z_][a-z0-9_]{0,62}$ and must not be a reserved PostgreSQL role',
+      },
+    ),
+    DB_RUNTIME_PASSWORD: optionalTrimmedString.refine(
+      (value) => value === undefined || !value.includes('\0'),
+      {
+        message: 'DB_RUNTIME_PASSWORD must not contain NUL bytes',
+      },
+    ),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.MIGRATION_DATABASE_URL && !value.DATABASE_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MIGRATION_DATABASE_URL'],
+        message: 'Either MIGRATION_DATABASE_URL or DATABASE_URL is required',
+      });
+    }
+
+    if (value.DB_RUNTIME_PASSWORD && !value.DB_RUNTIME_USER) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_RUNTIME_USER'],
+        message: 'DB_RUNTIME_USER is required when DB_RUNTIME_PASSWORD is set',
+      });
+    }
+  });
 
 const cursorEnvSchema = z.object({
   CURSOR_SECRET: z.string().trim().min(32),
@@ -193,6 +238,11 @@ export type DbConfig = {
   readonly connectionString: string;
 };
 
+export type MigrationConfig = {
+  readonly db: DbConfig;
+  readonly runtimeRole: RuntimeRoleConfig | null;
+};
+
 export type CursorConfig = {
   readonly secret: string;
 };
@@ -278,6 +328,26 @@ export function loadDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig {
   const parsed = parseEnv(dbEnvSchema, env, 'database');
   return {
     connectionString: parsed.DATABASE_URL,
+  };
+}
+
+export function loadMigrationConfig(env: NodeJS.ProcessEnv = process.env): MigrationConfig {
+  const parsed = parseEnv(migrationEnvSchema, env, 'migration');
+  const connectionString = parsed.MIGRATION_DATABASE_URL ?? parsed.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error('Invalid migration environment configuration');
+  }
+
+  return {
+    db: { connectionString },
+    runtimeRole: parsed.DB_RUNTIME_USER
+      ? {
+          username: parsed.DB_RUNTIME_USER,
+          ...(parsed.DB_RUNTIME_PASSWORD !== undefined
+            ? { password: parsed.DB_RUNTIME_PASSWORD }
+            : {}),
+        }
+      : null,
   };
 }
 

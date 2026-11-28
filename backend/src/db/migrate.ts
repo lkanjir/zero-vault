@@ -1,14 +1,16 @@
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { fileURLToPath } from 'node:url';
-import { loadDbConfig, loadDotenv } from '../config.js';
+import { loadDotenv, loadMigrationConfig } from '../config.js';
 import { createLogger } from '../shared/logging/logger.js';
 import { createDatabase } from './db-client.js';
+import { ensureRuntimeRole } from './runtime-role.js';
 
 loadDotenv();
 
 const logger = createLogger({ service: 'migrate' });
 const migrationsFolder = fileURLToPath(new URL('../../drizzle/', import.meta.url));
-const database = createDatabase(loadDbConfig());
+const migrationConfig = loadMigrationConfig();
+const database = createDatabase(migrationConfig.db);
 
 try {
   logger.info('Applying database migrations');
@@ -16,6 +18,14 @@ try {
   await migrate(database.db, { migrationsFolder });
 
   logger.info('Database migrations applied');
+
+  if (migrationConfig.runtimeRole !== null) {
+    const result = await ensureRuntimeRole(database.db, migrationConfig.runtimeRole);
+    logger.info(
+      { runtimeUser: result.username, created: result.created },
+      'Least-privilege runtime database role synchronized',
+    );
+  }
 } catch (error) {
   logger.error({ error }, 'Database migration failed');
   process.exitCode = 1;

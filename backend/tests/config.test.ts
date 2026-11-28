@@ -9,6 +9,7 @@ import {
   loadDbConfig,
   loadFolderDownloadLimitsConfig,
   loadHttpConfig,
+  loadMigrationConfig,
   loadOidcConfig,
   loadRedisConfig,
   loadS3Config,
@@ -33,6 +34,66 @@ describe('modular environment config loaders', () => {
     expect(dbConfig).toStrictEqual({
       connectionString: 'postgresql://user:pass@localhost:5432/zerovault',
     });
+  });
+
+  it('loads migration config with MIGRATION_DATABASE_URL, DATABASE_URL fallback, and optional runtime role', () => {
+    expect(
+      loadMigrationConfig({
+        DATABASE_URL: 'postgresql://local:pass@localhost:5432/zerovault',
+      }),
+    ).toStrictEqual({
+      db: { connectionString: 'postgresql://local:pass@localhost:5432/zerovault' },
+      runtimeRole: null,
+    });
+
+    expect(
+      loadMigrationConfig({
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:migpass@app-db:5432/zerovault',
+        DATABASE_URL: 'postgresql://zero_vault_app:apppass@app-db:5432/zerovault',
+        DB_RUNTIME_USER: 'zero_vault_app',
+        DB_RUNTIME_PASSWORD: 'app-password',
+      }),
+    ).toStrictEqual({
+      db: { connectionString: 'postgresql://migrator:migpass@app-db:5432/zerovault' },
+      runtimeRole: {
+        username: 'zero_vault_app',
+        password: 'app-password',
+      },
+    });
+
+    expect(
+      loadMigrationConfig({
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:migpass@app-db:5432/zerovault',
+        DB_RUNTIME_USER: 'zero_vault_app',
+      }),
+    ).toStrictEqual({
+      db: { connectionString: 'postgresql://migrator:migpass@app-db:5432/zerovault' },
+      runtimeRole: {
+        username: 'zero_vault_app',
+      },
+    });
+
+    expect(() => loadMigrationConfig({})).toThrow('Invalid migration environment configuration');
+    expect(() =>
+      loadMigrationConfig({
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:migpass@app-db:5432/zerovault',
+        DB_RUNTIME_PASSWORD: 'orphan-password',
+      }),
+    ).toThrow('Invalid migration environment configuration');
+    expect(() =>
+      loadMigrationConfig({
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:migpass@app-db:5432/zerovault',
+        DB_RUNTIME_USER: 'pg_reserved',
+        DB_RUNTIME_PASSWORD: 'password',
+      }),
+    ).toThrow('Invalid migration environment configuration');
+    expect(() =>
+      loadMigrationConfig({
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:migpass@app-db:5432/zerovault',
+        DB_RUNTIME_USER: 'Invalid-Role!',
+        DB_RUNTIME_PASSWORD: 'password',
+      }),
+    ).toThrow('Invalid migration environment configuration');
   });
 
   it('loads Redis config for redis:// and rediss:// URLs and rejects other protocols', () => {
