@@ -1,0 +1,16 @@
+entity User = { active: Bool };
+entity File = { owner: User, deleted: Bool };
+
+type FileRequest = {
+  nowMs: Long,
+  grant?: {
+    recipient: User,
+    file: File,
+    permission: String,
+    expiresAtMs?: Long,
+  },
+};
+
+action "entry:read", "entry:rename", "entry:move", "entry:delete",
+       "file:download", "file:replace", "share:read", "share:manage"
+  appliesTo { principal: User, resource: File, context: FileRequest };

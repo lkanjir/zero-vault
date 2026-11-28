@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-cedar-policies.mjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:test": "tsc --noEmit -p tests/tsconfig.json",
@@ -39,6 +39,7 @@
     "@aws-sdk/client-s3": "^3.1073.0",
     "@aws-sdk/lib-storage": "^3.1090.0",
     "@aws-sdk/s3-request-presigner": "^3.1073.0",
+    "@cedar-policy/cedar-wasm": "4.15.0",
     "archiver": "^8.0.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
