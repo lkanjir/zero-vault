@@ -136,6 +136,56 @@ describe('upload routes contract', () => {
     expect(uploadService.createUpload).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'not-a-media-type',
+    'text/',
+    '/plain',
+    'text/plain/extra',
+    'text/plain with spaces',
+    'text/plain\r\nX-Injected: 1',
+    'text/plain; charset=utf-8\nX-Injected: 1',
+    'text/<script>',
+  ])('rejects invalid RFC media type %j', async (contentType) => {
+    const response = await request(createTestApp(uploadService)).post('/uploads/presign').send({
+      parentFolderId: null,
+      fileName: 'document.txt',
+      contentType,
+      size: 12,
+      sha256: EXPECTED_SHA256,
+    });
+
+    expect(response.status).toBe(400);
+    expect((response.body as ErrorResponse).code).toBe('invalid_request_body');
+    expect(uploadService.createUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'image/svg+xml',
+    'application/x-tar',
+  ])('accepts valid RFC media type %j', async (contentType) => {
+    uploadService.createUpload.mockResolvedValue({
+      uploadMode: 'single',
+      uploadId: UPLOAD_ID,
+      uploadUrl: 'https://storage.example.test/upload',
+      expiresInSeconds: 600,
+      requiredHeaders: {
+        'Content-Type': contentType,
+        'x-amz-checksum-sha256': Buffer.from(EXPECTED_SHA256, 'hex').toString('base64'),
+      },
+    });
+
+    const response = await request(createTestApp(uploadService)).post('/uploads/presign').send({
+      parentFolderId: null,
+      fileName: 'document.bin',
+      contentType,
+      size: 12,
+      sha256: EXPECTED_SHA256,
+    });
+
+    expect(response.status).toBe(201);
+  });
+
   it.each(['.', '..', 'a/b.txt', 'a\\b.txt', 'bad\0.txt', 'bad\n.txt'])(
     'rejects unsafe upload fileName %j before resolving the user',
     async (fileName) => {

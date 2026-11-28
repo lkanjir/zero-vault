@@ -655,4 +655,48 @@ describe('S3ObjectStorage errors', () => {
     expect(mocks.s3ClientConfigs).toHaveLength(1);
     expect(mocks.s3ClientConfigs[0]?.endpoint).toBe('https://s3.eu-central-1.amazonaws.com');
   });
+
+  it('builds a safe ASCII filename fallback alongside RFC 5987 filename* in Content-Disposition', async () => {
+    getSignedUrlMock.mockResolvedValue('https://storage.example.test/download');
+
+    await storage.createPresignedDownloadUrl({
+      objectKey: 'k1',
+      fileName: 'Izvještaj čćžšđ (2026).pdf',
+      contentType: 'application/pdf',
+      expiresInSeconds: 60,
+    });
+    const croatianCommand = getSignedUrlMock.mock.lastCall![1] as {
+      input: { ResponseContentDisposition: string };
+    };
+    expect(croatianCommand.input.ResponseContentDisposition).toBe(
+      `attachment; filename="Izvjestaj cczsd (2026).pdf"; filename*=UTF-8''Izvje%C5%A1taj%20%C4%8D%C4%87%C5%BE%C5%A1%C4%91%20%282026%29.pdf`,
+    );
+
+    await storage.createPresignedDownloadUrl({
+      objectKey: 'k2',
+      fileName: 'bad"quote\\semi;\r\nfile.txt',
+      contentType: 'text/plain',
+      expiresInSeconds: 60,
+    });
+    const sanitizedCommand = getSignedUrlMock.mock.lastCall![1] as {
+      input: { ResponseContentDisposition: string };
+    };
+    expect(sanitizedCommand.input.ResponseContentDisposition).toBe(
+      `attachment; filename="bad_quote_semi_file.txt"; filename*=UTF-8''bad%22quote%5Csemi%3Bfile.txt`,
+    );
+    expect(sanitizedCommand.input.ResponseContentDisposition).not.toMatch(/[\r\n]/);
+
+    await storage.createPresignedDownloadUrl({
+      objectKey: 'k3',
+      fileName: '日本語',
+      contentType: 'text/plain',
+      expiresInSeconds: 60,
+    });
+    const nonLatinCommand = getSignedUrlMock.mock.lastCall![1] as {
+      input: { ResponseContentDisposition: string };
+    };
+    expect(nonLatinCommand.input.ResponseContentDisposition).toBe(
+      `attachment; filename="download"; filename*=UTF-8''%E6%97%A5%E6%9C%AC%E8%AA%9E`,
+    );
+  });
 });

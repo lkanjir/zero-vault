@@ -14,12 +14,32 @@ const sha256Schema = z
   .toLowerCase()
   .regex(/^[0-9a-f]{64}$/);
 
+const MEDIA_TYPE_REGEX = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
+
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export const contentTypeSchema = z
   .string()
   .trim()
   .max(500)
+  .refine((value) => !hasControlCharacters(value), {
+    error: 'Tip datoteke (Content-Type) sadrži nedopuštene znakove.',
+  })
   .transform(normalizedContentType)
-  .pipe(z.string().min(1).max(500));
+  .pipe(
+    z.string().min(1).max(255).regex(MEDIA_TYPE_REGEX, {
+      error: 'Tip datoteke (Content-Type) nije ispravan.',
+    }),
+  );
 
 function validateUploadChecksumRequirement(
   value: { size: number; sha256?: string | undefined },

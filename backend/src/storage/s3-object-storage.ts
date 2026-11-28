@@ -52,6 +52,50 @@ const INVALID_MULTIPART_PART_ERROR_NAMES = new Set([
   'MalformedXML',
 ]);
 
+function stripControlCharacters(value: string): string {
+  let result = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code > 0x1f && code !== 0x7f) {
+      result += value[index];
+    }
+  }
+
+  return result;
+}
+
+function toAsciiFallbackFileName(fileName: string): string {
+  const transliterated = fileName
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  let ascii = '';
+  for (let index = 0; index < transliterated.length; index += 1) {
+    const char = transliterated[index]!;
+    const code = char.charCodeAt(0);
+    const isSafePrintableAscii =
+      code >= 0x20 && code <= 0x7e && char !== '"' && char !== '\\' && char !== '/' && char !== ';';
+
+    ascii += isSafePrintableAscii ? char : '_';
+  }
+
+  const trimmed = ascii.trim();
+  if (trimmed.length === 0 || /^[\s._]+$/.test(trimmed)) {
+    return 'download';
+  }
+
+  return trimmed;
+}
+
+function encodeRfc5987ValueChars(value: string): string {
+  return encodeURIComponent(value).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 function createS3Client(s3Config: S3Config, endpoint: string): S3Client {
   return new S3Client({
     region: s3Config.region,
@@ -368,8 +412,10 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   private getDisposition(fileName: string): string {
-    const encodedFileName = encodeURIComponent(fileName);
-    return `attachment; filename*=UTF-8''${encodedFileName}`;
+    const safeFileName = stripControlCharacters(fileName).trim() || 'download';
+    const fallbackFileName = toAsciiFallbackFileName(safeFileName);
+    const encodedFileName = encodeRfc5987ValueChars(safeFileName);
+    return `attachment; filename="${fallbackFileName}"; filename*=UTF-8''${encodedFileName}`;
   }
 
   async getObjectStream(objectKey: string, signal?: AbortSignal): Promise<Readable> {
