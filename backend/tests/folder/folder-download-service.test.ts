@@ -4,9 +4,11 @@ import type { AuditRepository } from '../../src/audit/audit-repository.js';
 import type { AuthorizedEntry, EntryAuthorizer } from '../../src/authorization/entry-authorizer.js';
 import type { TransactionContext, UnitOfWork } from '../../src/db/unit-of-work.js';
 import { createFakeUnitOfWork } from '../helpers/fake-unit-of-work.js';
-import type { FolderDownloadRepository } from '../../src/folder/download/folder-download-repository.js';
+import type {
+  FolderDownloadLookup,
+  FolderDownloadRepository,
+} from '../../src/folder/download/folder-download-repository.js';
 import { FolderDownloadService } from '../../src/folder/download/folder-download-service.js';
-import type { FolderDownload } from '../../src/folder/download/folder-download.js';
 import type { ObjectStorage } from '../../src/storage/object-storage.js';
 import { StorageUnavailableError } from '../../src/shared/errors/storage/storage-unavailable-error.js';
 import type { User } from '../../src/user/user.js';
@@ -281,6 +283,22 @@ describe('FolderDownloadService', () => {
     );
     expect(storage.createPresignedDownloadUrl).not.toHaveBeenCalled();
   });
+
+  it('blocks issuing a presigned URL when the source folder was soft-deleted after archiving', async () => {
+    const deletedFolderDownload = makeDownload({
+      status: 'ready',
+      archiveObjectKey: 'folder-downloads/user/download/1.zip',
+      archiveSizeBytes: 321,
+      expiresAt: new Date(NOW.getTime() + 60_000),
+      folderDeletedAt: NOW,
+    });
+    repository.findByOwnerAndDownloadId.mockResolvedValue(deletedFolderDownload);
+
+    await expect(service.getStatus(USER, deletedFolderDownload.downloadId)).rejects.toMatchObject({
+      code: 'folder_download_not_found',
+    });
+    expect(storage.createPresignedDownloadUrl).not.toHaveBeenCalled();
+  });
 });
 
 function makeAuthorizedFolder(): AuthorizedEntry {
@@ -311,7 +329,7 @@ function makeAuthorizedFolder(): AuthorizedEntry {
   };
 }
 
-function makeDownload(overrides: Partial<FolderDownload> = {}): FolderDownload {
+function makeDownload(overrides: Partial<FolderDownloadLookup> = {}): FolderDownloadLookup {
   return {
     id: 10,
     downloadId: '30000000-0000-4000-8000-000000000001',
@@ -329,6 +347,7 @@ function makeDownload(overrides: Partial<FolderDownload> = {}): FolderDownload {
     finishedAt: null,
     leaseExpiresAt: null,
     expiresAt: null,
+    folderDeletedAt: null,
     ...overrides,
   };
 }

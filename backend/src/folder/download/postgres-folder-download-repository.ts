@@ -1,13 +1,14 @@
 import { and, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '../../db/db-client.js';
 import type { TransactionContext } from '../../db/unit-of-work.js';
-import { folderDownloads } from '../../db/schema.js';
+import { entries, folderDownloads } from '../../db/schema.js';
 import type {
   ClaimNextFolderDownloadCommand,
   CompleteFolderDownloadAttemptCommand,
   CreateFolderDownloadCommand,
   ExpireReadyFolderDownloadsCommand,
   FolderArchiveSummary,
+  FolderDownloadLookup,
   FolderDownloadRepository,
   GetFolderArchiveManifestCommand,
   GetFolderArchiveSummaryCommand,
@@ -61,14 +62,18 @@ export class PostgresFolderDownloadRepository implements FolderDownloadRepositor
   async findByOwnerAndDownloadId(
     ownerId: number,
     downloadId: string,
-  ): Promise<FolderDownload | null> {
+  ): Promise<FolderDownloadLookup | null> {
     const [row] = await this.db
-      .select()
+      .select({
+        download: folderDownloads,
+        folderDeletedAt: entries.deletedAt,
+      })
       .from(folderDownloads)
+      .innerJoin(entries, eq(entries.id, folderDownloads.folderId))
       .where(and(eq(folderDownloads.downloadId, downloadId), eq(folderDownloads.ownerId, ownerId)))
       .limit(1);
 
-    return row ? this.toDomain(row) : null;
+    return row ? { ...this.toDomain(row.download), folderDeletedAt: row.folderDeletedAt } : null;
   }
 
   async claimNext(command: ClaimNextFolderDownloadCommand): Promise<FolderDownload | null> {

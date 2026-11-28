@@ -1346,6 +1346,36 @@ describe('PostgreSQL storage lifecycle', () => {
         exactBoundaryService.createDownload(toDomainUser(owner), root.publicId),
       ).resolves.toMatchObject({ status: 'queued', fileName: 'ArchiveRoot.zip' });
     });
+
+    it('blocks getStatus for a ready archive once the source folder has been soft-deleted', async () => {
+      const { owner, folder, download } = await createFolderDownload({
+        status: 'ready',
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+      const downloadService = new FolderDownloadService(
+        unitOfWork,
+        entryAuthorizer,
+        folderRepository,
+        auditRepository,
+        createStubStorage(),
+      );
+
+      await expect(
+        downloadService.getStatus(toDomainUser(owner), download.downloadId),
+      ).resolves.toMatchObject({
+        status: 'ready',
+        downloadUrl: 'https://storage.example.test/download',
+      });
+
+      await database
+        .update(entries)
+        .set({ deletedAt: new Date() })
+        .where(eq(entries.id, folder.id));
+
+      await expect(
+        downloadService.getStatus(toDomainUser(owner), download.downloadId),
+      ).rejects.toMatchObject({ code: 'folder_download_not_found' });
+    });
   });
 
   async function createUser() {

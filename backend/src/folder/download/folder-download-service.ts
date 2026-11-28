@@ -128,7 +128,7 @@ export class FolderDownloadService {
   async getStatus(user: User, downloadId: string): Promise<FolderDownloadStatusResponse> {
     const download = await this.repository.findByOwnerAndDownloadId(user.id, downloadId);
 
-    if (!download) {
+    if (!download || download.folderDeletedAt !== null) {
       throw new AppError('folder_download_not_found');
     }
 

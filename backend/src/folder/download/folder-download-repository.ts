@@ -59,9 +59,16 @@ export type ExpireReadyFolderDownloadsCommand = {
   limit: number;
 };
 
+export type FolderDownloadLookup = FolderDownload & {
+  folderDeletedAt: Date | null;
+};
+
 export interface FolderDownloadRepository {
   create(command: CreateFolderDownloadCommand, tx: TransactionContext): Promise<FolderDownload>;
-  findByOwnerAndDownloadId(ownerId: number, downloadId: string): Promise<FolderDownload | null>;
+  findByOwnerAndDownloadId(
+    ownerId: number,
+    downloadId: string,
+  ): Promise<FolderDownloadLookup | null>;
   claimNext(command: ClaimNextFolderDownloadCommand): Promise<FolderDownload | null>;
   renewLease(command: RenewFolderDownloadLeaseCommand): Promise<boolean>;
   completeArchiveAttempt(command: CompleteFolderDownloadAttemptCommand): Promise<'ready' | 'stale'>;
