@@ -9,7 +9,6 @@ import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repos
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
-import { PostgresAuthorizationContextResolver } from '../../../src/authorization/postgres-authorization-context-resolver.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { isUniqueViolation } from '../../../src/db/postgres-error.js';
@@ -29,7 +28,6 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
   let database: Database;
   let closeDatabase: () => Promise<void>;
   let unitOfWork: DrizzleUnitOfWork;
-  let authorizationService: AuthorizationService;
   let entryAuthorizer: PostgresEntryAuthorizer;
   let accessMapper: EntryAccessMapper;
   let auditRepository: PostgresAuditRepository;
@@ -53,17 +51,13 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
 
     const policy = new AuthorizationPolicy();
     unitOfWork = new DrizzleUnitOfWork(database);
-    authorizationService = new AuthorizationService(
-      new PostgresAuthorizationContextResolver(database),
-      policy,
-    );
+    const authorizationService = new AuthorizationService(policy);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
     accessMapper = new EntryAccessMapper(policy);
     auditRepository = new PostgresAuditRepository(database);
     repository = new PostgresFileGrantRepository(database);
     sharingService = new FileSharingService(
       unitOfWork,
-      authorizationService,
       entryAuthorizer,
       repository,
       auditRepository,
@@ -235,7 +229,6 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
     };
     const serviceWithFailingAudit = new FileSharingService(
       unitOfWork,
-      authorizationService,
       entryAuthorizer,
       repository,
       failingAuditRepository,
@@ -346,11 +339,9 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
       expiresAt: null,
     });
 
-    const firstPage = await repository.listByFileId({
-      fileId: file.id,
-      cursor: null,
-      limit: 2,
-    });
+    const firstPage = await unitOfWork.run((tx) =>
+      repository.listByFileId({ fileId: file.id, cursor: null, limit: 2 }, tx),
+    );
 
     expect(firstPage.map((grant) => grant.recipientEmail)).toEqual([
       'alpha@example.com',
@@ -362,14 +353,19 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
       throw new Error('Expected the first grant page to contain a cursor source');
     }
 
-    const secondPage = await repository.listByFileId({
-      fileId: file.id,
-      cursor: {
-        recipientEmail: lastGrant.recipientEmail,
-        grantDbId: lastGrant.id,
-      },
-      limit: 2,
-    });
+    const secondPage = await unitOfWork.run((tx) =>
+      repository.listByFileId(
+        {
+          fileId: file.id,
+          cursor: {
+            recipientEmail: lastGrant.recipientEmail,
+            grantDbId: lastGrant.id,
+          },
+          limit: 2,
+        },
+        tx,
+      ),
+    );
 
     expect(secondPage.map((grant) => grant.recipientEmail)).toEqual(['charlie@example.com']);
     expect(secondPage.some((grant) => firstPage.some((first) => first.id === grant.id))).toBe(

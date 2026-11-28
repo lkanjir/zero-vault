@@ -173,6 +173,7 @@ function makeAuthorizedEntry(): AuthorizedEntry {
       resource: {
         id: FILE_ENTRY_ID,
         ownerId: USER.id,
+        ownerActive: true,
         kind: 'file',
         deletedAt: null,
       },

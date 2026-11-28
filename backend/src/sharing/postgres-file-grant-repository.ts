@@ -109,7 +109,7 @@ export class PostgresFileGrantRepository implements FileGrantRepository {
     return savedGrant;
   }
 
-  async listByFileId(query: ListFileGrantsQuery): Promise<FileGrant[]> {
+  async listByFileId(query: ListFileGrantsQuery, tx: TransactionContext): Promise<FileGrant[]> {
     const cursorFilter =
       query.cursor === null
         ? undefined
@@ -121,7 +121,7 @@ export class PostgresFileGrantRepository implements FileGrantRepository {
             ),
           );
 
-    return this.db
+    return tx
       .select()
       .from(fileGrants)
       .where(and(eq(fileGrants.fileId, query.fileId), cursorFilter))

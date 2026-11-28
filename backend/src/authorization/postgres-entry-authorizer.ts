@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { Transaction } from '../db/db-client.js';
 import type { TransactionContext } from '../db/unit-of-work.js';
-import { entries, fileGrants } from '../db/schema.js';
+import { entries, fileGrants, users } from '../db/schema.js';
 import type { Entry } from '../entry/entry.js';
 import type { AuthorizationService } from './authorization-service.js';
 import type { AuthorizationAction, EntryAuthorizationContext } from './authorization.js';
@@ -22,64 +22,24 @@ import {
 export class PostgresEntryAuthorizer implements EntryAuthorizer {
   constructor(private readonly authzService: AuthorizationService) {}
 
-  async authorizeForRead(
-    input: AuthorizeEntryInput,
-    tx: TransactionContext,
-  ): Promise<AuthorizedEntry> {
-    this.assertActionsProvided(input.actions);
-
-    const [entry] = await tx
-      .select()
-      .from(entries)
-      .where(eq(entries.publicId, input.entryPublicId))
-      .for('share')
-      .limit(1);
-
-    if (!entry) {
-      throw new AppError('entry_not_found');
-    }
-
-    return this.authorizeLockedEntry(tx, entry, input.actorUserId, input.actions);
+  authorizeForRead(input: AuthorizeEntryInput, tx: TransactionContext): Promise<AuthorizedEntry> {
+    return this.authorizeLockedEntry(tx, eq(entries.publicId, input.entryPublicId), 'share', input);
   }
 
-  async authorizeForUpdate(
-    input: AuthorizeEntryInput,
-    tx: TransactionContext,
-  ): Promise<AuthorizedEntry> {
-    this.assertActionsProvided(input.actions);
-
-    const [entry] = await tx
-      .select()
-      .from(entries)
-      .where(eq(entries.publicId, input.entryPublicId))
-      .for('update')
-      .limit(1);
-
-    if (!entry) {
-      throw new AppError('entry_not_found');
-    }
-
-    return this.authorizeLockedEntry(tx, entry, input.actorUserId, input.actions);
+  authorizeForUpdate(input: AuthorizeEntryInput, tx: TransactionContext): Promise<AuthorizedEntry> {
+    return this.authorizeLockedEntry(
+      tx,
+      eq(entries.publicId, input.entryPublicId),
+      'update',
+      input,
+    );
   }
 
-  async authorizeForUpdateByDbId(
+  authorizeForUpdateByDbId(
     input: AuthorizeEntryByDbIdInput,
     tx: TransactionContext,
   ): Promise<AuthorizedEntry> {
-    this.assertActionsProvided(input.actions);
-
-    const [entry] = await tx
-      .select()
-      .from(entries)
-      .where(eq(entries.id, input.entryDbId))
-      .for('update')
-      .limit(1);
-
-    if (!entry) {
-      throw new AppError('entry_not_found');
-    }
-
-    return this.authorizeLockedEntry(tx, entry, input.actorUserId, input.actions);
+    return this.authorizeLockedEntry(tx, eq(entries.id, input.entryDbId), 'update', input);
   }
 
   async authorizeParentForCreate(
@@ -113,6 +73,7 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
         resource: {
           id: parentId,
           ownerId: input.ownerId,
+          ownerActive: true,
           kind: 'folder',
           deletedAt: null,
         },
@@ -159,6 +120,7 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
         resource: {
           id: input.parentId,
           ownerId: input.ownerId,
+          ownerActive: true,
           kind: 'folder',
           deletedAt: null,
         },
@@ -174,11 +136,29 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
 
   private async authorizeLockedEntry(
     tx: Transaction,
-    entry: Entry,
-    actorUserId: number,
-    actions: readonly AuthorizationAction[],
+    identifier: SQL,
+    lock: 'share' | 'update',
+    { actorUserId, actions }: { actorUserId: number; actions: readonly AuthorizationAction[] },
   ): Promise<AuthorizedEntry> {
-    const grant = await this.findGrant(tx, entry, actorUserId);
+    if (actions.length === 0) {
+      throw new Error('Got empty actions array, expected at least one action');
+    }
+
+    const [resource] = await tx
+      .select({ entry: entries, ownerDeletedAt: users.deletedAt })
+      .from(entries)
+      .innerJoin(users, eq(users.id, entries.ownerId))
+      .where(identifier)
+      .for(lock, { of: entries })
+      .limit(1);
+
+    if (!resource) {
+      throw new AppError('entry_not_found');
+    }
+
+    const { entry, ownerDeletedAt } = resource;
+    const ownerActive = ownerDeletedAt === null;
+    const grant = ownerActive ? await this.findGrant(tx, entry, actorUserId) : null;
     const now = new Date();
     const context: EntryAuthorizationContext = {
       scope: 'entry',
@@ -189,6 +169,7 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
         id: entry.id,
         kind: entry.kind,
         ownerId: entry.ownerId,
+        ownerActive,
         deletedAt: entry.deletedAt,
       },
       relationship: {
@@ -227,11 +208,5 @@ export class PostgresEntryAuthorizer implements EntryAuthorizer {
       .limit(1);
 
     return grant ?? null;
-  }
-
-  private assertActionsProvided(actions: readonly AuthorizationAction[]): void {
-    if (actions.length === 0) {
-      throw new Error('Got empty actions array, expected at least one action');
-    }
   }
 }

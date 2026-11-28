@@ -3,7 +3,6 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { AuditRepository } from '../../src/audit/audit-repository.js';
 import { EntryAccessMapper } from '../../src/authorization/entry-access-mapper.js';
 import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
-import type { AuthorizationService } from '../../src/authorization/authorization-service.js';
 import type { AuthorizedEntry, EntryAuthorizer } from '../../src/authorization/entry-authorizer.js';
 import type { TransactionContext, UnitOfWork } from '../../src/db/unit-of-work.js';
 import { AppError } from '../../src/shared/errors/api/app-error.js';
@@ -48,7 +47,6 @@ describe('FileSharingService', () => {
   let tx: TransactionContext;
   let unitOfWork: UnitOfWork;
   let runSpy: ReturnType<typeof createFakeUnitOfWork>['runSpy'];
-  let authorizationService: MockProxy<AuthorizationService>;
   let entryAuthorizer: MockProxy<EntryAuthorizer>;
   let repository: MockProxy<FileGrantRepository>;
   let auditRepository: MockProxy<AuditRepository>;
@@ -58,13 +56,11 @@ describe('FileSharingService', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     ({ tx, unitOfWork, runSpy } = createFakeUnitOfWork());
-    authorizationService = mock<AuthorizationService>();
     entryAuthorizer = mock<EntryAuthorizer>();
     repository = mock<FileGrantRepository>();
     auditRepository = mock<AuditRepository>();
     service = new FileSharingService(
       unitOfWork,
-      authorizationService,
       entryAuthorizer,
       repository,
       auditRepository,
@@ -72,21 +68,7 @@ describe('FileSharingService', () => {
       CURSOR_CODEC,
     );
 
-    authorizationService.authorizeEntryByPublicId.mockResolvedValue({
-      accessLevel: 'owner',
-      context: {
-        scope: 'entry',
-        actor: { userId: USER.id },
-        resource: {
-          id: FILE_DB_ID,
-          ownerId: USER.id,
-          kind: 'file',
-          deletedAt: null,
-        },
-        relationship: { grant: null },
-        environment: { now: NOW },
-      },
-    });
+    entryAuthorizer.authorizeForRead.mockResolvedValue(makeAuthorizedFile());
     entryAuthorizer.authorizeForUpdate.mockResolvedValue(makeAuthorizedFile());
     repository.save.mockResolvedValue(
       makeGrant({
@@ -109,7 +91,7 @@ describe('FileSharingService', () => {
     });
 
     expect(runSpy).toHaveBeenCalledOnce();
-    expect(authorizationService.authorizeEntryByPublicId).not.toHaveBeenCalled();
+    expect(entryAuthorizer.authorizeForRead).not.toHaveBeenCalled();
     expect(entryAuthorizer.authorizeForUpdate).toHaveBeenCalledExactlyOnceWith(
       {
         actorUserId: USER.id,
@@ -275,7 +257,7 @@ describe('FileSharingService', () => {
     expect(auditRepository.record).not.toHaveBeenCalled();
   });
 
-  it('authorizes and maps one page of file shares', async () => {
+  it('authorizes and reads a page of file shares in the same transaction', async () => {
     const expiresAt = new Date('2026-08-10T10:00:00.000Z');
     repository.listByFileId.mockResolvedValue([
       makeGrant({
@@ -292,16 +274,15 @@ describe('FileSharingService', () => {
       limit: 50,
     });
 
-    expect(authorizationService.authorizeEntryByPublicId).toHaveBeenCalledExactlyOnceWith({
-      actorUserId: USER.id,
-      entryPublicId: FILE_ID,
-      action: 'share:read',
-    });
-    expect(repository.listByFileId).toHaveBeenCalledExactlyOnceWith({
-      fileId: FILE_DB_ID,
-      cursor: null,
-      limit: 51,
-    });
+    expect(runSpy).toHaveBeenCalledOnce();
+    expect(entryAuthorizer.authorizeForRead).toHaveBeenCalledExactlyOnceWith(
+      { actorUserId: USER.id, entryPublicId: FILE_ID, actions: ['share:read'] },
+      tx,
+    );
+    expect(repository.listByFileId).toHaveBeenCalledExactlyOnceWith(
+      { fileId: FILE_DB_ID, cursor: null, limit: 51 },
+      tx,
+    );
     expect(result).toStrictEqual({
       items: [
         {
@@ -347,14 +328,17 @@ describe('FileSharingService', () => {
       limit: 1,
     });
 
-    expect(repository.listByFileId).toHaveBeenCalledExactlyOnceWith({
-      fileId: FILE_DB_ID,
-      cursor: {
-        recipientEmail: 'before@example.com',
-        grantDbId: 5,
+    expect(repository.listByFileId).toHaveBeenCalledExactlyOnceWith(
+      {
+        fileId: FILE_DB_ID,
+        cursor: {
+          recipientEmail: 'before@example.com',
+          grantDbId: 5,
+        },
+        limit: 2,
       },
-      limit: 2,
-    });
+      tx,
+    );
     expect(result.items.map((share) => share.recipientEmail)).toEqual(['first@example.com']);
     expect(result.page.hasMore).toBe(true);
     expect(result.page.nextCursor).not.toBeNull();
@@ -386,13 +370,13 @@ describe('FileSharingService', () => {
       code: 'invalid_cursor',
     });
 
-    expect(authorizationService.authorizeEntryByPublicId).not.toHaveBeenCalled();
+    expect(entryAuthorizer.authorizeForRead).not.toHaveBeenCalled();
     expect(repository.listByFileId).not.toHaveBeenCalled();
   });
 
   it('does not list grants when share visibility authorization is denied', async () => {
     const error = new AppError('entry_not_found');
-    authorizationService.authorizeEntryByPublicId.mockRejectedValue(error);
+    entryAuthorizer.authorizeForRead.mockRejectedValue(error);
 
     await expect(
       service.listFileShares(USER, FILE_ID, {
@@ -798,6 +782,7 @@ function makeAuthorizedFile(): AuthorizedEntry {
       resource: {
         id: FILE_DB_ID,
         ownerId: USER.id,
+        ownerActive: true,
         kind: 'file',
         deletedAt: null,
       },

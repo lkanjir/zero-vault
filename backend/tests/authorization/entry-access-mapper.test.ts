@@ -105,6 +105,7 @@ function makeContext(options: {
     resource: {
       id: 10,
       ownerId: OWNER_ID,
+      ownerActive: true,
       kind: options.kind,
       deletedAt: null,
     },

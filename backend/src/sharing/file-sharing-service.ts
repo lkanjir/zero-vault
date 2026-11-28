@@ -1,5 +1,4 @@
 import type { AuditRepository } from '../audit/audit-repository.js';
-import type { AuthorizationService } from '../authorization/authorization-service.js';
 import type { EntryAuthorizer } from '../authorization/entry-authorizer.js';
 import type { UnitOfWork } from '../db/unit-of-work.js';
 import type { User } from '../user/user.js';
@@ -38,7 +37,6 @@ export type ShareFileCommand = {
 export class FileSharingService {
   constructor(
     private readonly unitOfWork: UnitOfWork,
-    private readonly authzService: AuthorizationService,
     private readonly entryAuthorizer: EntryAuthorizer,
     private readonly grantRepository: FileGrantRepository,
     private readonly auditRepository: AuditRepository,
@@ -127,19 +125,23 @@ export class FileSharingService {
       });
     }
 
-    const authorization = await this.authzService.authorizeEntryByPublicId({
-      actorUserId: user.id,
-      entryPublicId: filePublicId,
-      action: 'share:read',
-    });
+    const grants = await this.unitOfWork.run(async (tx) => {
+      const { entry: file } = await this.entryAuthorizer.authorizeForRead(
+        { actorUserId: user.id, entryPublicId: filePublicId, actions: ['share:read'] },
+        tx,
+      );
 
-    const grants = await this.grantRepository.listByFileId({
-      fileId: authorization.context.resource.id,
-      cursor:
-        cursor === null
-          ? null
-          : { recipientEmail: cursor.recipientEmail, grantDbId: cursor.grantDbId },
-      limit: request.limit + 1,
+      return this.grantRepository.listByFileId(
+        {
+          fileId: file.id,
+          cursor:
+            cursor === null
+              ? null
+              : { recipientEmail: cursor.recipientEmail, grantDbId: cursor.grantDbId },
+          limit: request.limit + 1,
+        },
+        tx,
+      );
     });
 
     const pageGrants = grants.slice(0, request.limit);
@@ -394,6 +396,7 @@ export class FileSharingService {
       resource: {
         id: record.cursor.entryId,
         ownerId: record.owner.id,
+        ownerActive: true,
         kind: 'file',
         deletedAt: null,
       },

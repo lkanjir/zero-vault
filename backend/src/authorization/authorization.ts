@@ -39,6 +39,7 @@ export type EntryAuthorizationContext = AuthorizationContextBase & {
   resource: {
     id: number;
     ownerId: number;
+    ownerActive: boolean;
     kind: EntryKind;
     deletedAt: Date | null;
   };

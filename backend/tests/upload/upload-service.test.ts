@@ -1205,6 +1205,7 @@ function makeAuthorizedFile(entryId: number, ownerId = USER.id): AuthorizedEntry
       resource: {
         id: entryId,
         ownerId,
+        ownerActive: true,
         kind: 'file',
         deletedAt: null,
       },

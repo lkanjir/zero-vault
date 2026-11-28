@@ -320,6 +320,7 @@ function makeAuthorizedFolder(): AuthorizedEntry {
       resource: {
         id: FOLDER_DB_ID,
         ownerId: USER.id,
+        ownerActive: true,
         kind: 'folder',
         deletedAt: null,
       },

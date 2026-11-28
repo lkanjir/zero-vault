@@ -380,6 +380,7 @@ describe('EntryService', () => {
         resource: {
           id: sourceEntry.id,
           ownerId: 99,
+          ownerActive: true,
           kind: 'file',
           deletedAt: null,
         },
@@ -707,6 +708,7 @@ function makeAuthorizedEntry(entry: Entry): AuthorizedEntry {
       resource: {
         id: entry.id,
         ownerId: entry.ownerId,
+        ownerActive: true,
         kind: entry.kind,
         deletedAt: entry.deletedAt,
       },

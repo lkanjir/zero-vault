@@ -8,7 +8,6 @@ import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repos
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
-import { PostgresAuthorizationContextResolver } from '../../../src/authorization/postgres-authorization-context-resolver.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { auditEvents, entries, files, users } from '../../../src/db/schema.js';
@@ -42,10 +41,7 @@ describe('PostgresEntryRepository and EntryService.ensureFolderTree', () => {
     closeDatabase = dbHandle.close;
 
     const authorizationPolicy = new AuthorizationPolicy();
-    const authorizationService = new AuthorizationService(
-      new PostgresAuthorizationContextResolver(database),
-      authorizationPolicy,
-    );
+    const authorizationService = new AuthorizationService(authorizationPolicy);
     unitOfWork = new DrizzleUnitOfWork(database);
     const entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
     const entryRepository = new PostgresEntryRepository(database);

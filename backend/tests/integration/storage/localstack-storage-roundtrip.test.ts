@@ -18,7 +18,6 @@ import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repos
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
-import { PostgresAuthorizationContextResolver } from '../../../src/authorization/postgres-authorization-context-resolver.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
@@ -118,12 +117,8 @@ describe('LocalStack storage round-trip', () => {
       secretAccessKey: SECRET_KEY,
       bucket: BUCKET,
     });
-    const authorizationContextResolver = new PostgresAuthorizationContextResolver(database);
     const authorizationPolicy = new AuthorizationPolicy();
-    const authorizationService = new AuthorizationService(
-      authorizationContextResolver,
-      authorizationPolicy,
-    );
+    const authorizationService = new AuthorizationService(authorizationPolicy);
     const unitOfWork = new DrizzleUnitOfWork(database);
     const entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
     const auditRepository = new PostgresAuditRepository(database);

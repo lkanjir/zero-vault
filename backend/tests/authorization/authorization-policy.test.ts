@@ -215,6 +215,21 @@ describe('AuthorizationPolicy', () => {
     });
   });
 
+  it('hides a file owned by an inactive user even with an active grant', () => {
+    const context = makeEntryContext({
+      actorUserId: OTHER_USER_ID,
+      ownerActive: false,
+      kind: 'file',
+      grant: { permission: 'editor', expiresAt: null },
+    });
+
+    expect(policy.can('file:download', context)).toStrictEqual({
+      allowed: false,
+      reason: 'owner_inactive',
+      disclosure: 'hidden',
+    });
+  });
+
   it('hides another users drive root', () => {
     const context = makeDriveRootContext({
       actorUserId: OTHER_USER_ID,
@@ -284,6 +299,7 @@ function makeDriveRootContext(
 function makeEntryContext(options: {
   actorUserId?: number;
   ownerId?: number;
+  ownerActive?: boolean;
   kind: 'file' | 'folder';
   deletedAt?: Date | null;
   grant?: {
@@ -300,6 +316,7 @@ function makeEntryContext(options: {
     resource: {
       id: 10,
       ownerId: options.ownerId ?? OWNER_ID,
+      ownerActive: options.ownerActive ?? true,
       kind: options.kind,
       deletedAt: options.deletedAt ?? null,
     },

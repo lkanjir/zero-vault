@@ -1,5 +1,5 @@
 import { and, eq, isNull, type SQL } from 'drizzle-orm';
-import { entries } from '../db/schema.js';
+import { entries, users } from '../db/schema.js';
 import { AppError } from '../shared/errors/api/app-error.js';
 import type { Transaction } from '../db/db-client.js';
 
@@ -33,15 +33,17 @@ async function lockActiveParentInTransaction(
   const [parent] = await tx
     .select({ id: entries.id, publicId: entries.publicId, name: entries.name })
     .from(entries)
+    .innerJoin(users, eq(users.id, entries.ownerId))
     .where(
       and(
         identifierCondition,
         eq(entries.ownerId, ownerId),
         eq(entries.kind, 'folder'),
         isNull(entries.deletedAt),
+        isNull(users.deletedAt),
       ),
     )
-    .for('key share')
+    .for('key share', { of: entries })
     .limit(1);
 
   if (!parent) {

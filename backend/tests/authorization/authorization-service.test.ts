@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import type { AuthorizationContextResolver } from '../../src/authorization/authorization-context-resolver.js';
 import type { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../src/authorization/authorization-service.js';
 import type { EntryAuthorizationContext } from '../../src/authorization/authorization.js';
@@ -10,49 +9,21 @@ const ACTOR_USER_ID = 2;
 const ENTRY_PUBLIC_ID = '20000000-0000-4000-8000-000000000001';
 
 describe('AuthorizationService', () => {
-  let contextResolver: MockProxy<AuthorizationContextResolver>;
   let policy: MockProxy<AuthorizationPolicy>;
   let service: AuthorizationService;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    contextResolver = mock<AuthorizationContextResolver>();
     policy = mock<AuthorizationPolicy>();
-    service = new AuthorizationService(contextResolver, policy);
+    service = new AuthorizationService(policy);
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('returns the trusted context and access level when access is allowed', async () => {
-    const context = makeContext();
-    contextResolver.resolveEntry.mockResolvedValue(context);
-    policy.can.mockReturnValue({
-      allowed: true,
-      accessLevel: 'viewer',
-    });
-
-    await expect(
-      service.authorizeEntryByPublicId({
-        actorUserId: ACTOR_USER_ID,
-        entryPublicId: ENTRY_PUBLIC_ID,
-        action: 'file:download',
-      }),
-    ).resolves.toStrictEqual({
-      context,
-      accessLevel: 'viewer',
-    });
-    expect(contextResolver.resolveEntry).toHaveBeenCalledExactlyOnceWith({
-      actorUserId: ACTOR_USER_ID,
-      entryPublicId: ENTRY_PUBLIC_ID,
-      now: NOW,
-    });
-    expect(policy.can).toHaveBeenCalledExactlyOnceWith('file:download', context);
-  });
-
-  it('authorizes an already loaded entry context without resolving it again', () => {
+  it('returns the trusted context and access level when access is allowed', () => {
     const context = makeContext();
     policy.can.mockReturnValue({
       allowed: true,
@@ -69,7 +40,6 @@ describe('AuthorizationService', () => {
       context,
       accessLevel: 'editor',
     });
-    expect(contextResolver.resolveEntry).not.toHaveBeenCalled();
     expect(policy.can).toHaveBeenCalledExactlyOnceWith('entry:rename', context);
   });
 
@@ -110,75 +80,62 @@ describe('AuthorizationService', () => {
     ).toThrow(expect.objectContaining({ code: 'entry_not_found' }));
   });
 
-  it('returns the same hidden not-found response when the entry does not exist', async () => {
-    contextResolver.resolveEntry.mockResolvedValue(null);
-
-    await expect(
-      service.authorizeEntryByPublicId({
-        actorUserId: ACTOR_USER_ID,
-        entryPublicId: ENTRY_PUBLIC_ID,
-        action: 'entry:read',
-      }),
-    ).rejects.toMatchObject({
-      code: 'entry_not_found',
-    });
-    expect(policy.can).not.toHaveBeenCalled();
-  });
-
-  it('maps a hidden policy denial to entry_not_found', async () => {
+  it('maps a hidden policy denial to entry_not_found', () => {
     const context = makeContext();
-    contextResolver.resolveEntry.mockResolvedValue(context);
     policy.can.mockReturnValue({
       allowed: false,
       reason: 'grant_expired',
       disclosure: 'hidden',
     });
 
-    await expect(
-      service.authorizeEntryByPublicId({
-        actorUserId: ACTOR_USER_ID,
+    expect(() =>
+      service.authorizeEntryContext({
+        context,
         entryPublicId: ENTRY_PUBLIC_ID,
         action: 'file:download',
       }),
-    ).rejects.toMatchObject({
-      code: 'entry_not_found',
-      options: {
-        context: {
-          action: 'file:download',
-          reason: 'grant_expired',
-          actorUserId: ACTOR_USER_ID,
-          entryPublicId: ENTRY_PUBLIC_ID,
+    ).toThrow(
+      expect.objectContaining({
+        code: 'entry_not_found',
+        options: {
+          context: {
+            action: 'file:download',
+            reason: 'grant_expired',
+            actorUserId: ACTOR_USER_ID,
+            entryPublicId: ENTRY_PUBLIC_ID,
+          },
         },
-      },
-    });
+      }),
+    );
   });
 
-  it('maps a visible policy denial to authorization_denied', async () => {
+  it('maps a visible policy denial to authorization_denied', () => {
     const context = makeContext();
-    contextResolver.resolveEntry.mockResolvedValue(context);
     policy.can.mockReturnValue({
       allowed: false,
       reason: 'action_not_allowed',
       disclosure: 'visible',
     });
 
-    await expect(
-      service.authorizeEntryByPublicId({
-        actorUserId: ACTOR_USER_ID,
+    expect(() =>
+      service.authorizeEntryContext({
+        context,
         entryPublicId: ENTRY_PUBLIC_ID,
         action: 'entry:rename',
       }),
-    ).rejects.toMatchObject({
-      code: 'authorization_denied',
-      options: {
-        context: {
-          action: 'entry:rename',
-          reason: 'action_not_allowed',
-          actorUserId: ACTOR_USER_ID,
-          entryPublicId: ENTRY_PUBLIC_ID,
+    ).toThrow(
+      expect.objectContaining({
+        code: 'authorization_denied',
+        options: {
+          context: {
+            action: 'entry:rename',
+            reason: 'action_not_allowed',
+            actorUserId: ACTOR_USER_ID,
+            entryPublicId: ENTRY_PUBLIC_ID,
+          },
         },
-      },
-    });
+      }),
+    );
   });
 });
 
@@ -191,6 +148,7 @@ function makeContext(): EntryAuthorizationContext {
     resource: {
       id: 10,
       ownerId: 1,
+      ownerActive: true,
       kind: 'file',
       deletedAt: null,
     },

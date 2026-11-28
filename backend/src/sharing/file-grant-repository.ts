@@ -108,7 +108,7 @@ export type OwnedSharedFileRecord = {
 
 export interface FileGrantRepository {
   save(command: SaveFileGrantCommand, tx: TransactionContext): Promise<FileGrant>;
-  listByFileId(query: ListFileGrantsQuery): Promise<FileGrant[]>;
+  listByFileId(query: ListFileGrantsQuery, tx: TransactionContext): Promise<FileGrant[]>;
   revoke(command: RevokeFileGrantCommand, tx: TransactionContext): Promise<FileGrant | null>;
   update(command: UpdateFileGrantCommand, tx: TransactionContext): Promise<UpdatedFileGrant | null>;
   maintainPending(command: MaintainPendingFileGrantsCommand): Promise<FileGrantMaintenanceResult>;

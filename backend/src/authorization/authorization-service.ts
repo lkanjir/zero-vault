@@ -1,5 +1,4 @@
 import { AppError } from '../shared/errors/api/app-error.js';
-import type { AuthorizationContextResolver } from './authorization-context-resolver.js';
 import type { AuthorizationPolicy } from './authorization-policy.js';
 import type {
   AuthorizationAction,
@@ -14,32 +13,7 @@ export type AuthorizationResult = {
 };
 
 export class AuthorizationService {
-  constructor(
-    private readonly contextResolver: AuthorizationContextResolver,
-    private readonly policy: AuthorizationPolicy,
-  ) {}
-
-  async authorizeEntryByPublicId(input: {
-    actorUserId: number;
-    entryPublicId: string;
-    action: AuthorizationAction;
-  }): Promise<AuthorizationResult> {
-    const context = await this.contextResolver.resolveEntry({
-      actorUserId: input.actorUserId,
-      entryPublicId: input.entryPublicId,
-      now: new Date(),
-    });
-
-    if (context === null) {
-      throw new AppError('entry_not_found');
-    }
-
-    return this.authorizeEntryContext({
-      action: input.action,
-      entryPublicId: input.entryPublicId,
-      context,
-    });
-  }
+  constructor(private readonly policy: AuthorizationPolicy) {}
 
   authorizeDriveRoot(input: {
     actorUserId: number;

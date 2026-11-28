@@ -17,7 +17,6 @@ import {
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
-import { PostgresAuthorizationContextResolver } from '../../../src/authorization/postgres-authorization-context-resolver.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
@@ -54,10 +53,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
     });
 
     const policy = new AuthorizationPolicy();
-    const authorizationService = new AuthorizationService(
-      new PostgresAuthorizationContextResolver(database),
-      policy,
-    );
+    const authorizationService = new AuthorizationService(policy);
     unitOfWork = new DrizzleUnitOfWork(database);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
     entryRepository = new PostgresEntryRepository(database);

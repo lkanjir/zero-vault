@@ -17,7 +17,6 @@ import {
 } from '../../../src/db/schema.js';
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
-import { PostgresAuthorizationContextResolver } from '../../../src/authorization/postgres-authorization-context-resolver.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
@@ -57,10 +56,7 @@ describe('PostgresIntentRepository and UploadService transactions', () => {
     const dbHandle = createDatabase({ connectionString: container.getConnectionUri() });
     database = dbHandle.db;
     closeDatabase = dbHandle.close;
-    const authorizationService = new AuthorizationService(
-      new PostgresAuthorizationContextResolver(database),
-      new AuthorizationPolicy(),
-    );
+    const authorizationService = new AuthorizationService(new AuthorizationPolicy());
     unitOfWork = new DrizzleUnitOfWork(database);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
     auditRepository = new PostgresAuditRepository(database);

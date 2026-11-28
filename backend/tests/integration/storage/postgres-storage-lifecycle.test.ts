@@ -3,7 +3,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asc, eq, sql } from 'drizzle-orm';
 import {
   auditEvents,
@@ -20,7 +20,6 @@ import type { AuditRepository } from '../../../src/audit/audit-repository.js';
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
-import { PostgresAuthorizationContextResolver } from '../../../src/authorization/postgres-authorization-context-resolver.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
@@ -74,10 +73,7 @@ describe('PostgreSQL storage lifecycle', () => {
     folderRepository = new PostgresFolderDownloadRepository(database);
     deletionRepository = new PostgresObjectDeletionRepository(database);
     const policy = new AuthorizationPolicy();
-    const authorizationService = new AuthorizationService(
-      new PostgresAuthorizationContextResolver(database),
-      policy,
-    );
+    const authorizationService = new AuthorizationService(policy);
     const accessMapper = new EntryAccessMapper(policy);
     unitOfWork = new DrizzleUnitOfWork(database);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
@@ -95,7 +91,6 @@ describe('PostgreSQL storage lifecycle', () => {
     );
     sharingService = new FileSharingService(
       unitOfWork,
-      authorizationService,
       entryAuthorizer,
       new PostgresFileGrantRepository(database),
       auditRepository,
@@ -1121,6 +1116,81 @@ describe('PostgreSQL storage lifecycle', () => {
 
       expect(await database.select().from(folderDownloads)).toHaveLength(0);
       expect(await database.select().from(auditEvents)).toHaveLength(0);
+    });
+
+    it('hides shared files of a deactivated owner from listing and download', async () => {
+      const owner = await createUser();
+      const viewer = toDomainUser(await createUser());
+      const file = await createFile(owner.id, null, 'shared.txt', 'objects/shared');
+      await sharingService.shareFile(toDomainUser(owner), file.publicId, {
+        recipientEmail: viewer.email,
+        permission: 'viewer',
+        expiresAt: null,
+      });
+      const signDownload = vi.fn(createStubStorage().createPresignedDownloadUrl);
+      const service = new FileDownloadService(
+        unitOfWork,
+        entryAuthorizer,
+        fileRepository,
+        auditRepository,
+        {
+          ...createStubStorage(),
+          createPresignedDownloadUrl: signDownload,
+        },
+      );
+      const page = { cursor: null, limit: 50 };
+
+      await expect(sharingService.listSharedFiles(viewer, page)).resolves.toMatchObject({
+        items: [{ id: file.publicId, access: { accessLevel: 'viewer' } }],
+      });
+      await expect(service.createDownloadUrl(viewer, file.publicId)).resolves.toMatchObject({
+        fileId: file.publicId,
+      });
+
+      await database.update(users).set({ deletedAt: new Date() }).where(eq(users.id, owner.id));
+
+      await expect(sharingService.listSharedFiles(viewer, page)).resolves.toMatchObject({
+        items: [],
+      });
+      await expect(service.createDownloadUrl(viewer, file.publicId)).rejects.toMatchObject({
+        code: 'entry_not_found',
+      });
+      expect(signDownload).toHaveBeenCalledOnce();
+      const downloadEvents = await database
+        .select()
+        .from(auditEvents)
+        .where(eq(auditEvents.action, 'file.download_url_issued'));
+      expect(downloadEvents).toHaveLength(1);
+    });
+
+    it('rejects rename and replacement creation for a deactivated owner', async () => {
+      const owner = toDomainUser(await createUser());
+      const editor = toDomainUser(await createUser());
+      const file = await createFile(owner.id, null, 'shared.txt', 'objects/shared');
+      await sharingService.shareFile(owner, file.publicId, {
+        recipientEmail: editor.email,
+        permission: 'editor',
+        expiresAt: null,
+      });
+      await database.update(users).set({ deletedAt: new Date() }).where(eq(users.id, owner.id));
+
+      await expect(
+        entryService.updateEntry(editor, file.publicId, { name: 'renamed.txt' }),
+      ).rejects.toMatchObject({ code: 'entry_not_found' });
+      await expect(
+        uploadService.createReplacementUpload(editor, file.publicId, {
+          contentType: 'text/plain',
+          size: 12,
+          sha256: SHA256,
+        }),
+      ).rejects.toMatchObject({ code: 'entry_not_found' });
+      await expect(
+        sharingService.listFileShares(owner, file.publicId, { cursor: null, limit: 10 }),
+      ).rejects.toMatchObject({ code: 'entry_not_found' });
+
+      const [stored] = await database.select().from(entries).where(eq(entries.id, file.id));
+      expect(stored?.name).toBe('shared.txt');
+      expect(await database.select().from(uploadIntents)).toHaveLength(0);
     });
 
     it('blocks concurrent deletion while a file download transaction holds the entry share lock', async () => {

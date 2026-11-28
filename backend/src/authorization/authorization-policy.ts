@@ -13,6 +13,7 @@ type PolicyContext = DriveRootAuthorizationContext | EntryAuthorizationContext;
 
 type DenialReason =
   | 'resource_deleted'
+  | 'owner_inactive'
   | 'no_active_permission'
   | 'grant_expired'
   | 'action_not_allowed'
@@ -64,8 +65,14 @@ export class AuthorizationPolicy {
   }
 
   private resolveAccessLevel(context: PolicyContext): PolicyDecision {
-    if (context.scope === 'entry' && context.resource.deletedAt !== null) {
-      return this.deny('resource_deleted', 'hidden');
+    if (context.scope === 'entry') {
+      if (context.resource.deletedAt !== null) {
+        return this.deny('resource_deleted', 'hidden');
+      }
+
+      if (!context.resource.ownerActive) {
+        return this.deny('owner_inactive', 'hidden');
+      }
     }
 
     if (context.actor.userId === context.resource.ownerId) {

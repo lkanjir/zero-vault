@@ -445,6 +445,7 @@ export class EntryService {
       resource: {
         id: record.cursor.entryId,
         ownerId: actorUserId,
+        ownerActive: true,
         kind: record.entry.kind,
         deletedAt: null,
       },

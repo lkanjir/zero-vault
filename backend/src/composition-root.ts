@@ -15,7 +15,6 @@ import { FolderDownloadProcessor } from './folder/download/folder-download-proce
 import { PostgresObjectDeletionRepository } from './object-deletion/postgres-object-deletion-repository.js';
 import { ObjectDeletionProcessor } from './object-deletion/object-deletion-processor.js';
 import { FolderDownloadCleanupService } from './folder/download/folder-download-cleanup-service.js';
-import { PostgresAuthorizationContextResolver } from './authorization/postgres-authorization-context-resolver.js';
 import { AuthorizationPolicy } from './authorization/authorization-policy.js';
 import { AuthorizationService } from './authorization/authorization-service.js';
 import { EntryAccessMapper } from './authorization/entry-access-mapper.js';
@@ -36,13 +35,9 @@ import { DrizzleUnitOfWork } from './db/unit-of-work.js';
 import { createCursorCodec } from './shared/cursor/cursor-codec.js';
 import type { AppLogger } from './shared/logging/logger.js';
 
-function createAuthorizationPrimitives(db: Database) {
-  const authorizationContextResolver = new PostgresAuthorizationContextResolver(db);
+function createAuthorizationPrimitives() {
   const authorizationPolicy = new AuthorizationPolicy();
-  const authorizationService = new AuthorizationService(
-    authorizationContextResolver,
-    authorizationPolicy,
-  );
+  const authorizationService = new AuthorizationService(authorizationPolicy);
   const authzMapper = new EntryAccessMapper(authorizationPolicy);
   const authorizer = new PostgresEntryAuthorizer(authorizationService);
 
@@ -63,7 +58,7 @@ export function createApiComposition(
   } = {},
 ) {
   const unitOfWork = new DrizzleUnitOfWork(db);
-  const { authorizationService, authzMapper, authorizer } = createAuthorizationPrimitives(db);
+  const { authorizationService, authzMapper, authorizer } = createAuthorizationPrimitives();
   const storage = new S3ObjectStorage(s3Config);
   const cursorCodec = createCursorCodec(cursorConfig.secret);
 
@@ -115,7 +110,6 @@ export function createApiComposition(
   const grantRepository = new PostgresFileGrantRepository(db);
   const sharingService = new FileSharingService(
     unitOfWork,
-    authorizationService,
     authorizer,
     grantRepository,
     auditRepository,
