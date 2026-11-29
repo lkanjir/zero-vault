@@ -10,6 +10,7 @@ import type {
   PolicyContext,
   PolicyDecision,
 } from '../authorization-policy.js';
+import { toCedarFileFacts } from './cedar-file-facts.js';
 import { CedarFilePolicy } from './cedar-file-policy.js';
 import type { CedarFileAuthorizationFacts, CedarFileEvaluator } from './cedar-file-policy.js';
 import { groupSharedFilePageDecisions } from './cedar-shared-file-page.js';
@@ -25,7 +26,7 @@ export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
 
   forSharedFilePage(): AuthorizationDecisionPolicy {
     return new CedarShadowPolicy(
-      this.primary,
+      this.primary.forSharedFilePage(),
       groupSharedFilePageDecisions(this.cedar),
       this.logger,
     );
@@ -59,7 +60,7 @@ export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
   private compare(
     action: AuthorizationAction,
     context: PolicyContext,
-    typeScriptDecision: ShadowDecision,
+    primaryDecision: ShadowDecision,
     evaluate: (facts: CedarFileAuthorizationFacts) => ShadowDecision,
   ): void {
     if (
@@ -70,26 +71,10 @@ export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
       return;
     }
 
-    const { actor, resource, relationship, environment } = context;
-    const { grant } = relationship;
-    const facts: CedarFileAuthorizationFacts = {
-      actor,
-      file: {
-        id: resource.id,
-        ownerId: resource.ownerId,
-        ownerActive: resource.ownerActive,
-        deleted: resource.deletedAt !== null,
-      },
-      grant:
-        grant && grant.recipientUserId !== null
-          ? { ...grant, recipientUserId: grant.recipientUserId }
-          : null,
-      now: environment.now,
-    };
     const bindings = { action, policyVersion: this.cedar.version };
     let cedarDecision: ShadowDecision;
     try {
-      cedarDecision = evaluate(facts);
+      cedarDecision = evaluate(toCedarFileFacts(context));
     } catch {
       this.logger.warn(
         { ...bindings, event: 'cedar_shadow_evaluation_error' },
@@ -98,10 +83,10 @@ export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
       return;
     }
 
-    if (cedarDecision !== typeScriptDecision) {
+    if (cedarDecision !== primaryDecision) {
       this.logger.warn(
-        { ...bindings, event: 'cedar_shadow_mismatch', typeScriptDecision, cedarDecision },
-        'Cedar shadow decision differs from TypeScript',
+        { ...bindings, event: 'cedar_shadow_mismatch', primaryDecision, cedarDecision },
+        'Cedar shadow decision differs from the primary decision',
       );
     }
   }

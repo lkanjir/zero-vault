@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { AuthorizationPolicy } from '../src/authorization/authorization-policy.js';
+import type { EntryAuthorizationContext } from '../src/authorization/authorization.js';
+import { CedarFilePolicy } from '../src/authorization/cedar/cedar-file-policy.js';
+import { generateFileDecisionTable } from '../src/authorization/cedar/generate-file-decision-table.js';
 import type { CursorConfig, S3Config } from '../src/config.js';
 import type { Database } from '../src/db/db-client.js';
 import {
@@ -44,11 +47,33 @@ describe('entrypoint composition roots', () => {
     ]);
   });
 
-  it('selects the TypeScript policy when Cedar shadow is disabled', async () => {
+  it('enforces the generated file decisions without calling WASM when shadow is disabled', async () => {
     const logger = mock<AppLogger>();
-    const policy = await createApiAuthorizationPolicy(false, logger);
+    const table = generateFileDecisionTable(new CedarFilePolicy());
+    const allows = vi.spyOn(CedarFilePolicy.prototype, 'allows');
+    const policy = await createApiAuthorizationPolicy(table, false, logger);
+    const context: EntryAuthorizationContext = {
+      scope: 'entry',
+      actor: { userId: 5, active: true },
+      resource: { id: 6, ownerId: 7, ownerActive: true, kind: 'file', deletedAt: null },
+      relationship: {
+        grant: { recipientUserId: 5, fileId: 6, permission: 'viewer', expiresAt: null },
+      },
+      environment: { now: new Date() },
+    };
 
-    expect(policy).toBeInstanceOf(AuthorizationPolicy);
+    expect(policy.can('file:download', context)).toStrictEqual({
+      allowed: true,
+      accessLevel: 'viewer',
+    });
+    expect(policy.can('entry:rename', context)).toMatchObject({
+      allowed: false,
+      disclosure: 'visible',
+    });
+    expect(
+      policy.can('file:download', { ...context, actor: { ...context.actor, active: false } }),
+    ).toMatchObject({ allowed: false, disclosure: 'hidden' });
+    expect(allows).not.toHaveBeenCalled();
     expect(logger.info).not.toHaveBeenCalled();
   });
 

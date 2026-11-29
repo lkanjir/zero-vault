@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch --include 'src/authorization/cedar/policies/*' src/server.ts --generate-file-decision-table",
     "build": "tsc -p tsconfig.json && node scripts/build-cedar-assets.mjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",

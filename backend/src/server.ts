@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { loadFileDecisionTable } from './authorization/cedar/cedar-file-table-policy.js';
 import { createApiAuthorizationPolicy } from './composition-root.js';
 import { loadApiConfig, loadDotenv } from './config.js';
 import { createDatabase } from './db/db-client.js';
@@ -9,6 +10,15 @@ import {
   registerGracefulShutdown,
   runShutdownSteps,
 } from './shared/runtime/graceful-shutdown.js';
+
+async function loadApiFileDecisionTable() {
+  if (!process.argv.includes('--generate-file-decision-table')) return loadFileDecisionTable();
+
+  const { CedarFilePolicy } = await import('./authorization/cedar/cedar-file-policy.js');
+  const { generateFileDecisionTable } =
+    await import('./authorization/cedar/generate-file-decision-table.js');
+  return generateFileDecisionTable(new CedarFilePolicy());
+}
 
 async function startServer(): Promise<void> {
   loadDotenv();
@@ -31,6 +41,7 @@ async function startServer(): Promise<void> {
   try {
     await redis.connect();
     const authorizationPolicy = await createApiAuthorizationPolicy(
+      await loadApiFileDecisionTable(),
       apiConfig.cedarShadowEnabled,
       logger,
     );

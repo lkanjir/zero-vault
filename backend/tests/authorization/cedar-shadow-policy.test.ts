@@ -34,10 +34,10 @@ describe('CedarShadowPolicy', () => {
         action: 'file:download',
         policyVersion: 'test-version',
         event: 'cedar_shadow_mismatch',
-        typeScriptDecision: 'hidden',
+        primaryDecision: 'hidden',
         cedarDecision: 'viewer',
       },
-      'Cedar shadow decision differs from TypeScript',
+      'Cedar shadow decision differs from the primary decision',
     );
   });
 
@@ -67,10 +67,10 @@ describe('CedarShadowPolicy', () => {
         action: 'entry:rename',
         policyVersion: 'test-version',
         event: 'cedar_shadow_mismatch',
-        typeScriptDecision: 'visible',
+        primaryDecision: 'visible',
         cedarDecision: 'hidden',
       },
-      'Cedar shadow decision differs from TypeScript',
+      'Cedar shadow decision differs from the primary decision',
     );
   });
 
@@ -110,10 +110,10 @@ describe('CedarShadowPolicy', () => {
         action: 'entry:rename',
         policyVersion: cedar.version,
         event: 'cedar_shadow_mismatch',
-        typeScriptDecision: false,
+        primaryDecision: false,
         cedarDecision: true,
       },
-      'Cedar shadow decision differs from TypeScript',
+      'Cedar shadow decision differs from the primary decision',
     );
   });
 

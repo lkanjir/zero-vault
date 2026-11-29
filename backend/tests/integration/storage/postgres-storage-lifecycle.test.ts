@@ -17,10 +17,12 @@ import {
 } from '../../../src/db/schema.js';
 import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repository.js';
 import type { AuditRepository } from '../../../src/audit/audit-repository.js';
-import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
+import { CedarFilePolicy } from '../../../src/authorization/cedar/cedar-file-policy.js';
+import { generateFileDecisionTable } from '../../../src/authorization/cedar/generate-file-decision-table.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
+import { createApiAuthorizationPolicy } from '../../../src/composition-root.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
@@ -32,6 +34,7 @@ import { PostgresFileRepository } from '../../../src/files/postgres-file-reposit
 import { FolderDownloadService } from '../../../src/folder/download/folder-download-service.js';
 import { PostgresFolderDownloadRepository } from '../../../src/folder/download/postgres-folder-download-repository.js';
 import { PostgresObjectDeletionRepository } from '../../../src/object-deletion/postgres-object-deletion-repository.js';
+import { createLogger } from '../../../src/shared/logging/logger.js';
 import { FileSharingService } from '../../../src/sharing/file-sharing-service.js';
 import { PostgresFileGrantRepository } from '../../../src/sharing/postgres-file-grant-repository.js';
 import type { ObjectStorage } from '../../../src/storage/object-storage.js';
@@ -72,7 +75,11 @@ describe('PostgreSQL storage lifecycle', () => {
     closeDatabase = dbHandle.close;
     folderRepository = new PostgresFolderDownloadRepository(database);
     deletionRepository = new PostgresObjectDeletionRepository(database);
-    const policy = new AuthorizationPolicy();
+    const policy = await createApiAuthorizationPolicy(
+      generateFileDecisionTable(new CedarFilePolicy()),
+      false,
+      createLogger({ service: 'storage-lifecycle-test' }),
+    );
     const authorizationService = new AuthorizationService(policy);
     const accessMapper = new EntryAccessMapper(policy);
     unitOfWork = new DrizzleUnitOfWork(database);

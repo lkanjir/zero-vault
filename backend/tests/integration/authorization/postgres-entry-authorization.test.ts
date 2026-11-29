@@ -15,9 +15,10 @@ import {
   objectDeletionJobs,
   users,
 } from '../../../src/db/schema.js';
-import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
+import type { FileDecisionTable } from '../../../src/authorization/cedar/cedar-file-table-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { CedarFilePolicy } from '../../../src/authorization/cedar/cedar-file-policy.js';
+import { generateFileDecisionTable } from '../../../src/authorization/cedar/generate-file-decision-table.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import {
@@ -44,6 +45,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
   let auditRepository: PostgresAuditRepository;
   let accessMapper: EntryAccessMapper;
   let entryService: EntryService;
+  let fileDecisionTable: FileDecisionTable;
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer('postgres:18-alpine')
@@ -59,7 +61,8 @@ describe('PostgreSQL entry authorization and transactions', () => {
       migrationsFolder: path.resolve(process.cwd(), 'drizzle'),
     });
 
-    const policy = new AuthorizationPolicy();
+    fileDecisionTable = generateFileDecisionTable(new CedarFilePolicy());
+    const policy = await createApiAuthorizationPolicy(fileDecisionTable, false, mock<AppLogger>());
     const authorizationService = new AuthorizationService(policy);
     unitOfWork = new DrizzleUnitOfWork(database);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
@@ -129,7 +132,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
     await createGrant(editorFile.id, owner.id, viewer, 'editor');
     const allows = vi.spyOn(CedarFilePolicy.prototype, 'allows');
     const logger = mock<AppLogger>();
-    const authorizationPolicy = await createApiAuthorizationPolicy(true, logger);
+    const authorizationPolicy = await createApiAuthorizationPolicy(fileDecisionTable, true, logger);
     const composition = createApiComposition(
       database,
       {

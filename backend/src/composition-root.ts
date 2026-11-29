@@ -17,6 +17,8 @@ import { ObjectDeletionProcessor } from './object-deletion/object-deletion-proce
 import { FolderDownloadCleanupService } from './folder/download/folder-download-cleanup-service.js';
 import { AuthorizationPolicy } from './authorization/authorization-policy.js';
 import type { AuthorizationDecisionPolicy } from './authorization/authorization-policy.js';
+import { CedarFileTablePolicy } from './authorization/cedar/cedar-file-table-policy.js';
+import type { FileDecisionTable } from './authorization/cedar/cedar-file-table-policy.js';
 import { AuthorizationService } from './authorization/authorization-service.js';
 import { EntryAccessMapper } from './authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from './authorization/postgres-entry-authorizer.js';
@@ -37,10 +39,11 @@ import { createCursorCodec } from './shared/cursor/cursor-codec.js';
 import type { AppLogger } from './shared/logging/logger.js';
 
 export async function createApiAuthorizationPolicy(
+  table: FileDecisionTable,
   cedarShadowEnabled: boolean,
   logger: AppLogger,
 ): Promise<AuthorizationDecisionPolicy> {
-  const primary = new AuthorizationPolicy();
+  const primary = new CedarFileTablePolicy(table, new AuthorizationPolicy());
   if (!cedarShadowEnabled) {
     return primary;
   }
