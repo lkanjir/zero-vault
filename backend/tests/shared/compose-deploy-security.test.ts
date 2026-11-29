@@ -3,6 +3,12 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const COMPOSE_DEPLOY_PATH = path.resolve(process.cwd(), '..', 'compose.deploy.yaml');
+const KEYCLOAK_COMPOSE_DEPLOY_PATH = path.resolve(
+  process.cwd(),
+  '..',
+  'keycloak',
+  'compose.deploy.yaml',
+);
 
 function getBlock(yaml: string, header: string): string {
   const lines = yaml.split(/\r?\n/);
@@ -31,6 +37,25 @@ function getBlock(yaml: string, header: string): string {
 
   return collected.join('\n');
 }
+
+describe('staging database storage', () => {
+  it.each([
+    { service: 'app-db', composePath: COMPOSE_DEPLOY_PATH, source: '../files/app-db' },
+    {
+      service: 'keycloak-db',
+      composePath: KEYCLOAK_COMPOSE_DEPLOY_PATH,
+      source: '../../files/keycloak-db',
+    },
+  ])('stores $service data in the Dokploy files directory', ({ service, composePath, source }) => {
+    const composeContent = readFileSync(composePath, 'utf8');
+    const database = getBlock(composeContent, `  ${service}:`);
+
+    expect(getBlock(database, '    volumes:').trimEnd()).toBe(
+      `    volumes:\n      - ${source}:/var/lib/postgresql`,
+    );
+    expect(composeContent).not.toMatch(/^volumes:\s*$/m);
+  });
+});
 
 describe('compose.deploy.yaml security hardening', () => {
   const composeContent = readFileSync(COMPOSE_DEPLOY_PATH, 'utf8');
