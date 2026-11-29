@@ -5,6 +5,11 @@ import type { EntryAccessResponse } from './dto.js';
 export class EntryAccessMapper {
   constructor(private readonly policy: AuthorizationDecisionPolicy) {}
 
+  forSharedFilePage(): EntryAccessMapper {
+    const policy = this.policy.forSharedFilePage();
+    return policy === this.policy ? this : new EntryAccessMapper(policy);
+  }
+
   map(context: EntryAuthorizationContext): EntryAccessResponse {
     const readDecision = this.policy.can('entry:read', context);
     if (!readDecision.allowed) {

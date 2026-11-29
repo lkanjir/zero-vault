@@ -11,16 +11,25 @@ import type {
   PolicyDecision,
 } from '../authorization-policy.js';
 import { CedarFilePolicy } from './cedar-file-policy.js';
-import type { CedarFileAuthorizationFacts } from './cedar-file-policy.js';
+import type { CedarFileAuthorizationFacts, CedarFileEvaluator } from './cedar-file-policy.js';
+import { groupSharedFilePageDecisions } from './cedar-shared-file-page.js';
 
 type ShadowDecision = AccessLevel | 'hidden' | 'visible' | 'unexpected_allow' | boolean;
 
 export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
   constructor(
     private readonly primary: AuthorizationDecisionPolicy,
-    private readonly cedar: Pick<CedarFilePolicy, 'allows' | 'version'>,
+    private readonly cedar: CedarFileEvaluator,
     private readonly logger: Pick<AppLogger, 'warn'>,
   ) {}
+
+  forSharedFilePage(): AuthorizationDecisionPolicy {
+    return new CedarShadowPolicy(
+      this.primary,
+      groupSharedFilePageDecisions(this.cedar),
+      this.logger,
+    );
+  }
 
   can(action: AuthorizationAction, context: PolicyContext): PolicyDecision {
     const decision = this.primary.can(action, context);

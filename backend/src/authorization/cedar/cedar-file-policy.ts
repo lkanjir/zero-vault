@@ -22,6 +22,8 @@ export type CedarFileAuthorizationFacts = {
   now: Date;
 };
 
+export type CedarFileEvaluator = Pick<CedarFilePolicy, 'allows' | 'version'>;
+
 const SCHEMA_NAME = 'zero-vault-file-schema';
 const POLICY_SET_ID = 'zero-vault-file-policies';
 

@@ -117,12 +117,16 @@ describe('PostgreSQL entry authorization and transactions', () => {
     });
   });
 
-  it('compares point decisions and shared file capabilities using the PostgreSQL grant facts', async () => {
+  it('groups shared-file capabilities per page and evaluates point decisions separately', async () => {
     const owner = await createUser('owner');
     const viewer = await createUser('viewer');
     const other = await createUser('other');
-    const file = await createFile(owner.id, 'shared.txt');
+    const file = await createFile(owner.id, 'shared-a.txt');
+    const secondViewerFile = await createFile(owner.id, 'shared-b.txt');
+    const editorFile = await createFile(owner.id, 'shared-c.txt');
     await createGrant(file.id, owner.id, viewer, 'viewer');
+    await createGrant(secondViewerFile.id, owner.id, viewer, 'viewer');
+    await createGrant(editorFile.id, owner.id, viewer, 'editor');
     const allows = vi.spyOn(CedarFilePolicy.prototype, 'allows');
     const logger = mock<AppLogger>();
     const authorizationPolicy = await createApiAuthorizationPolicy(true, logger);
@@ -141,28 +145,44 @@ describe('PostgreSQL entry authorization and transactions', () => {
       { authorizationPolicy },
     );
 
-    const page = await composition.sharingService.listSharedFiles(viewer, {
-      cursor: null,
-      limit: 1,
-    });
+    const request = { cursor: null, limit: 3 };
+    const page = await composition.sharingService.listSharedFiles(viewer, request);
+    const viewerCapabilities = {
+      download: true,
+      rename: false,
+      replaceContent: false,
+      move: false,
+      delete: false,
+      manageSharing: false,
+    };
     expect(page.items).toMatchObject([
+      { id: file.publicId, access: { accessLevel: 'viewer', capabilities: viewerCapabilities } },
       {
-        id: file.publicId,
+        id: secondViewerFile.publicId,
+        access: { accessLevel: 'viewer', capabilities: viewerCapabilities },
+      },
+      {
+        id: editorFile.publicId,
         access: {
-          accessLevel: 'viewer',
-          capabilities: {
-            download: true,
-            rename: false,
-            replaceContent: false,
-            move: false,
-            delete: false,
-            manageSharing: false,
-          },
+          accessLevel: 'editor',
+          capabilities: { ...viewerCapabilities, rename: true, replaceContent: true },
         },
       },
     ]);
+    expect(allows).toHaveBeenCalledTimes(14);
+    expect(allows.mock.calls.every(([, facts]) => facts.file.id !== secondViewerFile.id)).toBe(
+      true,
+    );
+
     await expect(
-      composition.entryService.updateEntry(viewer, file.publicId, { name: 'renamed.txt' }),
+      composition.sharingService.listSharedFiles(viewer, request),
+    ).resolves.toStrictEqual(page);
+    expect(allows).toHaveBeenCalledTimes(28);
+
+    await expect(
+      composition.entryService.updateEntry(viewer, secondViewerFile.publicId, {
+        name: 'renamed.txt',
+      }),
     ).rejects.toMatchObject({ code: 'authorization_denied' });
     await expect(
       composition.entryService.updateEntry(other, file.publicId, { name: 'renamed.txt' }),
@@ -174,7 +194,14 @@ describe('PostgreSQL entry authorization and transactions', () => {
       grant: { fileId: file.id, recipientUserId: viewer.id, permission: 'viewer', expiresAt: null },
     };
     expect(allows).toHaveBeenCalledWith('file:download', expect.objectContaining(viewerFacts));
-    expect(allows).toHaveBeenCalledWith('entry:rename', expect.objectContaining(viewerFacts));
+    expect(allows).toHaveBeenCalledWith(
+      'entry:rename',
+      expect.objectContaining({
+        ...viewerFacts,
+        file: { ...viewerFacts.file, id: secondViewerFile.id },
+        grant: { ...viewerFacts.grant, fileId: secondViewerFile.id },
+      }),
+    );
     expect(allows).toHaveBeenCalledWith(
       'entry:rename',
       expect.objectContaining({

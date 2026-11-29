@@ -50,9 +50,16 @@ export function isFileAuthorizationAction(action: AuthorizationAction): boolean 
   return scopes.includes('file');
 }
 
-export type AuthorizationDecisionPolicy = Pick<AuthorizationPolicy, 'can' | 'allows'>;
+export type AuthorizationDecisionPolicy = Pick<
+  AuthorizationPolicy,
+  'can' | 'allows' | 'forSharedFilePage'
+>;
 
 export class AuthorizationPolicy {
+  forSharedFilePage(): AuthorizationDecisionPolicy {
+    return this;
+  }
+
   allows(action: AuthorizationAction, context: EntryAuthorizationContext): boolean {
     return this.can(action, context).allowed;
   }

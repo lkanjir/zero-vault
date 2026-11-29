@@ -329,8 +329,11 @@ export class FileSharingService {
           )
         : null;
 
+    const pageAccessMapper = this.accessMapper.forSharedFilePage();
     return {
-      items: pageRecords.map((record) => this.toSharedFileResponse(user, record, listedAt)),
+      items: pageRecords.map((record) =>
+        this.toSharedFileResponse(user, record, listedAt, pageAccessMapper),
+      ),
       page: {
         limit: request.limit,
         hasMore,
@@ -389,8 +392,9 @@ export class FileSharingService {
     actor: User,
     record: SharedFileRecord,
     now: Date,
+    accessMapper: EntryAccessMapper,
   ): SharedFileResponse {
-    const access = this.accessMapper.map({
+    const access = accessMapper.map({
       scope: 'entry',
       actor: { userId: actor.id, active: actor.deletedAt === null },
       resource: {
