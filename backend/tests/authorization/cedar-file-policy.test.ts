@@ -45,6 +45,21 @@ describe('CedarFilePolicy', () => {
       facts: { ...SHARED_FILE, actor: OWNER, grant: null },
       allowedActions: FILE_ACTIONS,
     },
+    {
+      scenario: 'an inactive owner acting on their own file',
+      facts: {
+        ...SHARED_FILE,
+        actor: { ...OWNER, active: false },
+        file: { ...FILE, ownerActive: false },
+        grant: null,
+      },
+      allowedActions: [],
+    },
+    {
+      scenario: 'an active owner acting on their own deleted file',
+      facts: { ...SHARED_FILE, actor: OWNER, file: { ...FILE, deleted: true }, grant: null },
+      allowedActions: [],
+    },
     { scenario: 'a viewer', facts: SHARED_FILE, allowedActions: VIEWER_ACTIONS },
     {
       scenario: 'an editor',
@@ -70,6 +85,11 @@ describe('CedarFilePolicy', () => {
     {
       scenario: 'a deleted file',
       facts: { ...SHARED_FILE, file: { ...FILE, deleted: true }, grant: EDITOR_GRANT },
+      allowedActions: [],
+    },
+    {
+      scenario: 'an inactive owner with an active viewer grant',
+      facts: { ...SHARED_FILE, file: { ...FILE, ownerActive: false } },
       allowedActions: [],
     },
     {
