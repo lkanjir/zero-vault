@@ -1,6 +1,6 @@
 import type { AppLogger } from '../../shared/logging/logger.js';
 import type { AuthorizationAction, EntryAuthorizationContext } from '../authorization.js';
-import { AuthorizationPolicy, isFileAuthorizationAction } from '../authorization-policy.js';
+import { isFileAuthorizationAction } from '../authorization-policy.js';
 import type {
   AuthorizationDecisionPolicy,
   PolicyContext,
@@ -79,11 +79,14 @@ export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
   }
 }
 
-export function createCedarShadowPolicy(logger: AppLogger): CedarShadowPolicy {
+export function createCedarShadowPolicy(
+  primary: AuthorizationDecisionPolicy,
+  logger: AppLogger,
+): CedarShadowPolicy {
   const cedar = new CedarFilePolicy();
   logger.info(
     { event: 'cedar_shadow_enabled', policyVersion: cedar.version },
     'Cedar shadow evaluation enabled',
   );
-  return new CedarShadowPolicy(new AuthorizationPolicy(), cedar, logger);
+  return new CedarShadowPolicy(primary, cedar, logger);
 }

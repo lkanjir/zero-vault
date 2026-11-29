@@ -18,10 +18,12 @@ import {
 import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { CedarFilePolicy } from '../../../src/authorization/cedar/cedar-file-policy.js';
-import { createCedarShadowPolicy } from '../../../src/authorization/cedar/cedar-shadow-policy.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
-import { createApiComposition } from '../../../src/composition-root.js';
+import {
+  createApiAuthorizationPolicy,
+  createApiComposition,
+} from '../../../src/composition-root.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
@@ -123,6 +125,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
     await createGrant(file.id, owner.id, viewer, 'viewer');
     const allows = vi.spyOn(CedarFilePolicy.prototype, 'allows');
     const logger = mock<AppLogger>();
+    const authorizationPolicy = await createApiAuthorizationPolicy(true, logger);
     const composition = createApiComposition(
       database,
       {
@@ -135,7 +138,7 @@ describe('PostgreSQL entry authorization and transactions', () => {
         bucket: 'test',
       },
       { secret: TEST_CURSOR_SECRET },
-      { authorizationPolicy: createCedarShadowPolicy(logger) },
+      { authorizationPolicy },
     );
 
     const page = await composition.sharingService.listSharedFiles(viewer, {

@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { createApiAuthorizationPolicy } from './composition-root.js';
 import { loadApiConfig, loadDotenv } from './config.js';
 import { createDatabase } from './db/db-client.js';
 import { createRedisClient } from './redis/redis-client.js';
@@ -29,17 +30,16 @@ async function startServer(): Promise<void> {
 
   try {
     await redis.connect();
-    const shadowPolicy = apiConfig.cedarShadowEnabled
-      ? (await import('./authorization/cedar/cedar-shadow-policy.js')).createCedarShadowPolicy(
-          logger,
-        )
-      : undefined;
+    const authorizationPolicy = await createApiAuthorizationPolicy(
+      apiConfig.cedarShadowEnabled,
+      logger,
+    );
     const app = createApp({
       config: apiConfig,
       database,
       redis,
       logger,
-      ...(shadowPolicy && { authorizationPolicy: shadowPolicy }),
+      authorizationPolicy,
     });
     server = app.listen(apiConfig.http.port, () => {
       logger.info({ port: apiConfig.http.port }, 'Backend HTTP server listening');

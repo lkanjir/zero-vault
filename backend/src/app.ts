@@ -29,7 +29,7 @@ const GLOBAL_IP_RATE_LIMIT_WINDOW_MS = 60_000;
 const GLOBAL_IP_RATE_LIMIT_MAX_REQUESTS = 1_000;
 
 export type CreateAppOptions = {
-  readonly authorizationPolicy?: AuthorizationDecisionPolicy;
+  readonly authorizationPolicy: AuthorizationDecisionPolicy;
   readonly config: ApiConfig;
   readonly database: DatabaseHandle;
   readonly redis: RedisHandle;
@@ -49,7 +49,7 @@ export function createApp({
 }: CreateAppOptions): Express {
   const app = express();
   const composition = createApiComposition(database.db, config.s3, config.cursor, {
-    ...(authorizationPolicy && { authorizationPolicy }),
+    authorizationPolicy,
     uploadLimits: config.uploadLimits,
     folderDownloadLimits: config.folderDownloadLimits,
   });

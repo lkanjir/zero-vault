@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
+import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import { loadApiConfig } from '../../src/config.js';
 import { createDatabase } from '../../src/db/db-client.js';
 import type { RedisHandle } from '../../src/redis/redis-client.js';
@@ -22,9 +23,11 @@ function createFakeRedis(overrides: Partial<RedisHandle> = {}): RedisHandle {
 }
 
 describe('upload authentication', () => {
+  const authorizationPolicy = new AuthorizationPolicy();
   const apiConfig = loadApiConfig();
   const database = createDatabase(apiConfig.db);
   const app = createApp({
+    authorizationPolicy,
     config: apiConfig,
     database,
     redis: createFakeRedis(),
@@ -75,6 +78,7 @@ describe('upload authentication', () => {
     expect(withoutHsts.headers['strict-transport-security']).toBeUndefined();
 
     const hstsApp = createApp({
+      authorizationPolicy,
       config: {
         ...apiConfig,
         http: {
@@ -95,6 +99,7 @@ describe('upload authentication', () => {
     expect(app.get('trust proxy')).toBe(false);
 
     const proxiedApp = createApp({
+      authorizationPolicy,
       config: {
         ...apiConfig,
         http: {
@@ -115,6 +120,7 @@ describe('upload authentication', () => {
     const checkRedis = vi.fn().mockResolvedValue(undefined);
     const fakeRedis = createFakeRedis({ checkConnection: checkRedis });
     const readyApp = createApp({
+      authorizationPolicy,
       config: apiConfig,
       database: {
         ...database,
@@ -146,6 +152,7 @@ describe('upload authentication', () => {
       return Promise.resolve([1, 60_000]);
     });
     const redisBackedApp = createApp({
+      authorizationPolicy,
       config: apiConfig,
       database,
       redis: createFakeRedis({ sendCommand }),
@@ -165,6 +172,7 @@ describe('upload authentication', () => {
 
   it('enforces the global IP rate limiter before /api/config and JWT authentication', async () => {
     const limitedApp = createApp({
+      authorizationPolicy,
       config: {
         ...apiConfig,
         http: {

@@ -36,20 +36,32 @@ import { DrizzleUnitOfWork } from './db/unit-of-work.js';
 import { createCursorCodec } from './shared/cursor/cursor-codec.js';
 import type { AppLogger } from './shared/logging/logger.js';
 
+export async function createApiAuthorizationPolicy(
+  cedarShadowEnabled: boolean,
+  logger: AppLogger,
+): Promise<AuthorizationDecisionPolicy> {
+  const primary = new AuthorizationPolicy();
+  if (!cedarShadowEnabled) {
+    return primary;
+  }
+
+  const { createCedarShadowPolicy } = await import('./authorization/cedar/cedar-shadow-policy.js');
+  return createCedarShadowPolicy(primary, logger);
+}
+
 export function createApiComposition(
   db: Database,
   s3Config: S3Config,
   cursorConfig: CursorConfig,
   options: {
-    readonly authorizationPolicy?: AuthorizationDecisionPolicy;
+    readonly authorizationPolicy: AuthorizationDecisionPolicy;
     readonly uploadLimits?: UploadLimitsConfig;
     readonly folderDownloadLimits?: FolderDownloadLimitsConfig;
-  } = {},
+  },
 ) {
   const unitOfWork = new DrizzleUnitOfWork(db);
-  const authorizationPolicy = options.authorizationPolicy ?? new AuthorizationPolicy();
-  const authorizationService = new AuthorizationService(authorizationPolicy);
-  const authzMapper = new EntryAccessMapper(authorizationPolicy);
+  const authorizationService = new AuthorizationService(options.authorizationPolicy);
+  const authzMapper = new EntryAccessMapper(options.authorizationPolicy);
   const authorizer = new PostgresEntryAuthorizer(authorizationService);
   const storage = new S3ObjectStorage(s3Config);
   const cursorCodec = createCursorCodec(cursorConfig.secret);
