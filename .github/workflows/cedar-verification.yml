@@ -15,21 +15,11 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Install backend dependencies
-        working-directory: backend
-        run: npm ci
       - name: Install Cedar verification tools
         run: bash backend/scripts/install-cedar-verification-tools.sh "$RUNNER_TEMP/cedar-tools"
-      - name: Verify the file policy and built decision table
+      - name: Verify the file authorization policy
         working-directory: backend
         env:
           CEDAR: ${{ runner.temp }}/cedar-tools/cedar
           CVC5: ${{ runner.temp }}/cedar-tools/cvc5
         run: npm run verify:cedar
-      - name: Test the file decision table index
-        working-directory: backend
-        run: npm run test:unit -- tests/authorization/file-decision-table-index.test.ts

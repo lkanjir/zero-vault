@@ -20,7 +20,7 @@
     "db:migrate": "drizzle-kit migrate",
     "start:migrate": "node dist/db/migrate.js",
     "check": "npm run typecheck && npm run lint && npm run format:check",
-    "verify:cedar": "npm run build && node scripts/verify-cedar.mjs",
+    "verify:cedar": "node scripts/verify-cedar.mjs",
     "test:unit": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",

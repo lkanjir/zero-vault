@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { CedarFilePolicy } from '../../src/authorization/cedar/cedar-file-policy.js';
 import type { CedarFileAuthorizationFacts } from '../../src/authorization/cedar/cedar-file-policy.js';
 import {
   fileDecisionGrantRoles,
   fileDecisionTableIndex,
   fileDecisionTableSize,
 } from '../../src/authorization/cedar/file-decision-table-index.js';
+import { generateFileDecisionTable } from '../../src/authorization/cedar/generate-file-decision-table.js';
 import { fileGrantPermission } from '../../src/db/schema.js';
 
 const now = new Date('2026-11-28T12:00:00.000Z');
@@ -66,6 +68,19 @@ describe('file decision table index', () => {
         now: new Date('2030-06-01T00:00:00.000Z'),
       }),
     ).toBe(fileDecisionTableIndex(future));
+  });
+
+  it('stores Cedar decisions for shared files with different IDs and expiry times', () => {
+    const cedar = new CedarFilePolicy();
+    const { actions, rows } = generateFileDecisionTable(cedar);
+
+    for (const grant of [null, ...fileGrantCases()]) {
+      const facts = { ...sharedFile, grant };
+      const mask = rows[fileDecisionTableIndex(facts)];
+      expect(mask).toBeTypeOf('number');
+      const allowed = actions.filter((_action, bit) => (Number(mask) & (1 << bit)) !== 0);
+      expect(allowed).toEqual(actions.filter((action) => cedar.allows(action, facts)));
+    }
   });
 
   it('rejects contradictory activity when the actor is also the owner', () => {
