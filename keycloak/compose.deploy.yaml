@@ -11,9 +11,8 @@ services:
     networks:
       - keycloak-internal
 
-    # The Compose file is one directory below Dokploy's Git checkout root.
     volumes:
-      - ../../files/keycloak-db:/var/lib/postgresql
+      - keycloak_db_data:/var/lib/postgresql
 
     healthcheck:
       test:
@@ -87,6 +86,10 @@ services:
         condition: service_healthy
 
     stop_grace_period: 30s
+
+volumes:
+  keycloak_db_data:
+    name: ${KEYCLOAK_DB_VOLUME_NAME}
 
 networks:
   keycloak-internal:

@@ -45,7 +45,7 @@ services:
       - zero-vault-internal
 
     volumes:
-      - ../files/app-db:/var/lib/postgresql
+      - app_db_data:/var/lib/postgresql
 
     healthcheck:
       test:
@@ -227,6 +227,10 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+
+volumes:
+  app_db_data:
+    name: ${METADATA_DB_VOLUME_NAME:?METADATA_DB_VOLUME_NAME is required}
 
 networks:
   zero-vault-internal:

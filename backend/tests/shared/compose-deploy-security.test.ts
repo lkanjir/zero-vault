@@ -40,20 +40,19 @@ function getBlock(yaml: string, header: string): string {
 
 describe('staging database storage', () => {
   it.each([
-    { service: 'app-db', composePath: COMPOSE_DEPLOY_PATH, source: '../files/app-db' },
+    { service: 'app-db', composePath: COMPOSE_DEPLOY_PATH, volume: 'app_db_data' },
     {
       service: 'keycloak-db',
       composePath: KEYCLOAK_COMPOSE_DEPLOY_PATH,
-      source: '../../files/keycloak-db',
+      volume: 'keycloak_db_data',
     },
-  ])('stores $service data in the Dokploy files directory', ({ service, composePath, source }) => {
+  ])('lets Compose provision the named volume for $service', ({ service, composePath, volume }) => {
     const composeContent = readFileSync(composePath, 'utf8');
     const database = getBlock(composeContent, `  ${service}:`);
+    const volumeDefinition = getBlock(getBlock(composeContent, 'volumes:'), `  ${volume}:`);
 
-    expect(getBlock(database, '    volumes:').trimEnd()).toBe(
-      `    volumes:\n      - ${source}:/var/lib/postgresql`,
-    );
-    expect(composeContent).not.toMatch(/^volumes:\s*$/m);
+    expect(getBlock(database, '    volumes:')).toContain(`- ${volume}:/var/lib/postgresql`);
+    expect(volumeDefinition).not.toMatch(/^\s+external:/m);
   });
 });
 
