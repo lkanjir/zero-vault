@@ -50,9 +50,13 @@ export function isFileAuthorizationAction(action: AuthorizationAction): boolean 
   return scopes.includes('file');
 }
 
-export type AuthorizationDecisionPolicy = Pick<AuthorizationPolicy, 'can'>;
+export type AuthorizationDecisionPolicy = Pick<AuthorizationPolicy, 'can' | 'allows'>;
 
 export class AuthorizationPolicy {
+  allows(action: AuthorizationAction, context: EntryAuthorizationContext): boolean {
+    return this.can(action, context).allowed;
+  }
+
   can(action: AuthorizationAction, context: PolicyContext): PolicyDecision {
     const access = this.resolveAccessLevel(context);
 

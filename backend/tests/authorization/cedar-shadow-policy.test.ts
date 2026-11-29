@@ -78,9 +78,9 @@ describe('CedarShadowPolicy', () => {
     const warn = vi.fn();
     const cedar = new CedarFilePolicy();
     const allows = cedar.allows.bind(cedar);
-    vi.spyOn(cedar, 'allows').mockImplementation(
-      (action, facts) => action === 'entry:rename' || allows(action, facts),
-    );
+    const evaluate = vi
+      .spyOn(cedar, 'allows')
+      .mockImplementation((action, facts) => action === 'entry:rename' || allows(action, facts));
     const mapper = new EntryAccessMapper(
       new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
     );
@@ -96,13 +96,22 @@ describe('CedarShadowPolicy', () => {
         manageSharing: false,
       },
     });
+    expect(evaluate.mock.calls.map(([action]) => action)).toStrictEqual([
+      'entry:read',
+      'file:download',
+      'entry:rename',
+      'file:replace',
+      'entry:move',
+      'entry:delete',
+      'share:manage',
+    ]);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       {
         action: 'entry:rename',
         policyVersion: cedar.version,
         event: 'cedar_shadow_mismatch',
-        typeScriptDecision: 'visible',
-        cedarDecision: 'viewer',
+        typeScriptDecision: false,
+        cedarDecision: true,
       },
       'Cedar shadow decision differs from TypeScript',
     );

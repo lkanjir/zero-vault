@@ -11,7 +11,7 @@ export class EntryAccessMapper {
       throw new Error('Cannot map access for an unauthorized entry.');
     }
 
-    const can = (action: AuthorizationAction): boolean => this.policy.can(action, context).allowed;
+    const allows = (action: AuthorizationAction): boolean => this.policy.allows(action, context);
 
     const downloadAction: AuthorizationAction =
       context.resource.kind === 'file' ? 'file:download' : 'folder:download';
@@ -19,12 +19,12 @@ export class EntryAccessMapper {
     return {
       accessLevel: readDecision.accessLevel,
       capabilities: {
-        download: can(downloadAction),
-        rename: can('entry:rename'),
-        replaceContent: can('file:replace'),
-        move: can('entry:move'),
-        delete: can('entry:delete'),
-        manageSharing: can('share:manage'),
+        download: allows(downloadAction),
+        rename: allows('entry:rename'),
+        replaceContent: allows('file:replace'),
+        move: allows('entry:move'),
+        delete: allows('entry:delete'),
+        manageSharing: allows('share:manage'),
       },
     };
   }
