@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../src/authorization/authorization-service.js';
 import type { EntryAuthorizationContext } from '../../src/authorization/authorization.js';
 import { CedarFilePolicy } from '../../src/authorization/cedar/cedar-file-policy.js';
 import { CedarShadowPolicy } from '../../src/authorization/cedar/cedar-shadow-policy.js';
 import { EntryAccessMapper } from '../../src/authorization/entry-access-mapper.js';
+import { createTestAuthorizationPolicy } from '../helpers/test-authorization-policy.js';
 
 const VIEWER: EntryAuthorizationContext = {
   scope: 'entry',
@@ -15,14 +15,14 @@ const VIEWER: EntryAuthorizationContext = {
 };
 
 describe('CedarShadowPolicy', () => {
-  it('preserves a hidden TypeScript denial when Cedar allows the action', () => {
+  it('preserves a hidden table denial when shadow evaluation allows the action', () => {
     const warn = vi.fn();
     const cedar = {
       allows: vi.fn<CedarFilePolicy['allows']>().mockReturnValue(true),
       version: 'test-version',
     };
     const service = new AuthorizationService(
-      new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
+      new CedarShadowPolicy(createTestAuthorizationPolicy(), cedar, { warn }),
     );
     const context = { ...VIEWER, resource: { ...VIEWER.resource, ownerActive: false } };
 
@@ -41,14 +41,14 @@ describe('CedarShadowPolicy', () => {
     );
   });
 
-  it('reports a visibility mismatch while preserving the TypeScript forbidden result', () => {
+  it('reports a visibility mismatch while preserving the table forbidden result', () => {
     const warn = vi.fn();
     const cedar = {
       allows: vi.fn<CedarFilePolicy['allows']>().mockReturnValue(false),
       version: 'test-version',
     };
     const service = new AuthorizationService(
-      new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
+      new CedarShadowPolicy(createTestAuthorizationPolicy(), cedar, { warn }),
     );
 
     expect(() =>
@@ -82,7 +82,7 @@ describe('CedarShadowPolicy', () => {
       .spyOn(cedar, 'allows')
       .mockImplementation((action, facts) => action === 'entry:rename' || allows(action, facts));
     const mapper = new EntryAccessMapper(
-      new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn }),
+      new CedarShadowPolicy(createTestAuthorizationPolicy(), cedar, { warn }),
     );
 
     expect(mapper.map(VIEWER)).toStrictEqual({
@@ -117,7 +117,7 @@ describe('CedarShadowPolicy', () => {
     );
   });
 
-  it('preserves an allowed TypeScript decision and logs no raw facts or exception on a Cedar failure', () => {
+  it('preserves an allowed table decision and logs no raw facts or exception on a Cedar failure', () => {
     const warn = vi.fn();
     const cedar = {
       allows: vi.fn().mockImplementation(() => {
@@ -125,7 +125,7 @@ describe('CedarShadowPolicy', () => {
       }),
       version: 'test-version',
     };
-    const policy = new CedarShadowPolicy(new AuthorizationPolicy(), cedar, { warn });
+    const policy = new CedarShadowPolicy(createTestAuthorizationPolicy(), cedar, { warn });
 
     expect(policy.can('file:download', VIEWER)).toStrictEqual({
       allowed: true,
@@ -144,7 +144,7 @@ describe('CedarShadowPolicy', () => {
   it('skips Cedar for folders, drive root and actions outside the file schema', () => {
     const warn = vi.fn();
     const cedar = { allows: vi.fn(), version: 'test-version' };
-    const primary = new AuthorizationPolicy();
+    const primary = createTestAuthorizationPolicy();
     const policy = new CedarShadowPolicy(primary, cedar, { warn });
     const folder = { ...VIEWER, resource: { ...VIEWER.resource, kind: 'folder' as const } };
     const drive = {

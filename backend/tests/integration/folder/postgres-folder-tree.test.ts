@@ -5,7 +5,6 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repository.js';
-import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
@@ -18,6 +17,7 @@ import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
 import { PostgresFolderDownloadRepository } from '../../../src/folder/download/postgres-folder-download-repository.js';
 import { MAX_FOLDER_TREE_DEPTH } from '../../../src/folder/validation-schemas.js';
 import type { User } from '../../../src/user/user.js';
+import { createTestAuthorizationPolicy } from '../../helpers/test-authorization-policy.js';
 
 const OWNER_ISSUER = 'https://issuer.example.test/realms/zero-vault';
 
@@ -40,7 +40,7 @@ describe('PostgresEntryRepository and EntryService.ensureFolderTree', () => {
     database = dbHandle.db;
     closeDatabase = dbHandle.close;
 
-    const authorizationPolicy = new AuthorizationPolicy();
+    const authorizationPolicy = createTestAuthorizationPolicy();
     const authorizationService = new AuthorizationService(authorizationPolicy);
     unitOfWork = new DrizzleUnitOfWork(database);
     const entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);

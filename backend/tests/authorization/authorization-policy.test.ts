@@ -5,8 +5,9 @@ import {
   type DriveRootAuthorizationContext,
   type EntryAuthorizationContext,
 } from '../../src/authorization/authorization.js';
-import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
+import { NonFileAuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import type { FileGrantPermission } from '../../src/sharing/file-grant.js';
+import { createTestAuthorizationPolicy } from '../helpers/test-authorization-policy.js';
 
 const NOW = new Date('2026-07-29T12:00:00.000Z');
 const OWNER_ID = 1;
@@ -54,8 +55,8 @@ const GRANTEE_PERMISSION_CASES: ReadonlyArray<{
   },
 ];
 
-describe('AuthorizationPolicy', () => {
-  const policy = new AuthorizationPolicy();
+describe('API authorization policy', () => {
+  const policy = createTestAuthorizationPolicy();
 
   it('defines unique authorization action names', () => {
     expect(new Set(authorizationActions).size).toBe(authorizationActions.length);
@@ -100,7 +101,7 @@ describe('AuthorizationPolicy', () => {
   );
 
   it.each(GRANTEE_PERMISSION_CASES)(
-    'applies the complete $permission permission matrix to a shared file',
+    'applies the $permission Cedar permissions to every action on a shared file',
     ({ permission, allowedActions }) => {
       const context = makeEntryContext({
         actorUserId: OTHER_USER_ID,
@@ -176,7 +177,7 @@ describe('AuthorizationPolicy', () => {
 
     expect(policy.can('entry:read', context)).toStrictEqual({
       allowed: false,
-      reason: 'grant_expired',
+      reason: 'no_active_permission',
       disclosure: 'hidden',
     });
   });
@@ -210,7 +211,7 @@ describe('AuthorizationPolicy', () => {
 
     expect(policy.can('file:download', context)).toStrictEqual({
       allowed: false,
-      reason: 'resource_deleted',
+      reason: 'no_active_permission',
       disclosure: 'hidden',
     });
   });
@@ -225,7 +226,7 @@ describe('AuthorizationPolicy', () => {
 
     expect(policy.can('file:download', context)).toStrictEqual({
       allowed: false,
-      reason: 'owner_inactive',
+      reason: 'no_active_permission',
       disclosure: 'hidden',
     });
   });
@@ -271,6 +272,29 @@ describe('AuthorizationPolicy', () => {
     expect(policy.can('file:download', context)).toStrictEqual({
       allowed: true,
       accessLevel: 'owner',
+    });
+  });
+});
+
+describe('NonFileAuthorizationPolicy', () => {
+  const policy = new NonFileAuthorizationPolicy();
+
+  it('rejects file requests outside the Cedar evaluator', () => {
+    expect(() => policy.can('file:download', makeEntryContext({ kind: 'file' }))).toThrow(
+      'File authorization requires the Cedar file policy.',
+    );
+  });
+
+  it.each([
+    { scenario: 'a deleted folder', options: { deletedAt: NOW }, reason: 'resource_deleted' },
+    { scenario: 'an inactive owner', options: { ownerActive: false }, reason: 'owner_inactive' },
+  ])('hides an owner folder with $scenario', ({ options, reason }) => {
+    expect(
+      policy.can('entry:read', makeEntryContext({ kind: 'folder', ...options })),
+    ).toStrictEqual({
+      allowed: false,
+      reason,
+      disclosure: 'hidden',
     });
   });
 });

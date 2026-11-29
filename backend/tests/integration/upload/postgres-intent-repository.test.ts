@@ -15,7 +15,6 @@ import {
   uploadIntents,
   users,
 } from '../../../src/db/schema.js';
-import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createDatabase, type Database } from '../../../src/db/db-client.js';
@@ -31,6 +30,7 @@ import type { UploadIntentInput } from '../../../src/upload/upload-intent.js';
 import { UploadService } from '../../../src/upload/upload-service.js';
 import { SINGLE_PART_MAX_BYTES } from '../../../src/upload/upload-sizing.js';
 import type { User } from '../../../src/user/user.js';
+import { createTestAuthorizationPolicy } from '../../helpers/test-authorization-policy.js';
 
 const OWNER_ISSUER = 'https://issuer.example.test/realms/zero-vault';
 const EXPECTED_SHA256 = 'a'.repeat(64);
@@ -56,7 +56,7 @@ describe('PostgresIntentRepository and UploadService transactions', () => {
     const dbHandle = createDatabase({ connectionString: container.getConnectionUri() });
     database = dbHandle.db;
     closeDatabase = dbHandle.close;
-    const authorizationService = new AuthorizationService(new AuthorizationPolicy());
+    const authorizationService = new AuthorizationService(createTestAuthorizationPolicy());
     unitOfWork = new DrizzleUnitOfWork(database);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
     auditRepository = new PostgresAuditRepository(database);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import type { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
+import type { AuthorizationDecisionPolicy } from '../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../src/authorization/authorization-service.js';
 import type { EntryAuthorizationContext } from '../../src/authorization/authorization.js';
 
@@ -9,13 +9,13 @@ const ACTOR_USER_ID = 2;
 const ENTRY_PUBLIC_ID = '20000000-0000-4000-8000-000000000001';
 
 describe('AuthorizationService', () => {
-  let policy: MockProxy<AuthorizationPolicy>;
+  let policy: MockProxy<AuthorizationDecisionPolicy>;
   let service: AuthorizationService;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    policy = mock<AuthorizationPolicy>();
+    policy = mock<AuthorizationDecisionPolicy>();
     service = new AuthorizationService(policy);
   });
 
@@ -84,7 +84,7 @@ describe('AuthorizationService', () => {
     const context = makeContext();
     policy.can.mockReturnValue({
       allowed: false,
-      reason: 'grant_expired',
+      reason: 'no_active_permission',
       disclosure: 'hidden',
     });
 
@@ -100,7 +100,7 @@ describe('AuthorizationService', () => {
         options: {
           context: {
             action: 'file:download',
-            reason: 'grant_expired',
+            reason: 'no_active_permission',
             actorUserId: ACTOR_USER_ID,
             entryPublicId: ENTRY_PUBLIC_ID,
           },

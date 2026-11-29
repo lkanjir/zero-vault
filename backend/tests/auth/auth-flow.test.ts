@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
-import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import { loadApiConfig } from '../../src/config.js';
 import { createDatabase } from '../../src/db/db-client.js';
 import type { RedisHandle } from '../../src/redis/redis-client.js';
@@ -11,6 +10,7 @@ import { MemoryStore } from 'express-rate-limit';
 import { errorCatalog } from '../../src/shared/errors/api/error-catalog.js';
 import { createIpRateLimiter } from '../../src/shared/http/rate-limit/ip-rate-limiter.js';
 import { createMemoryRateLimitStoreFactory } from '../helpers/memory-rate-limit-store.js';
+import { createTestAuthorizationPolicy } from '../helpers/test-authorization-policy.js';
 
 function createFakeRedis(overrides: Partial<RedisHandle> = {}): RedisHandle {
   return {
@@ -23,7 +23,7 @@ function createFakeRedis(overrides: Partial<RedisHandle> = {}): RedisHandle {
 }
 
 describe('upload authentication', () => {
-  const authorizationPolicy = new AuthorizationPolicy();
+  const authorizationPolicy = createTestAuthorizationPolicy();
   const apiConfig = loadApiConfig();
   const database = createDatabase(apiConfig.db);
   const app = createApp({

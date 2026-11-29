@@ -15,7 +15,6 @@ import {
   users,
 } from '../../../src/db/schema.js';
 import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repository.js';
-import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
@@ -40,6 +39,7 @@ import { PostgresIntentRepository } from '../../../src/upload/postgres-intent-re
 import { UploadService } from '../../../src/upload/upload-service.js';
 import { SINGLE_PART_MAX_BYTES } from '../../../src/upload/upload-sizing.js';
 import type { User } from '../../../src/user/user.js';
+import { createTestAuthorizationPolicy } from '../../helpers/test-authorization-policy.js';
 
 const REGION = 'eu-central-1';
 const ACCESS_KEY = 'test';
@@ -117,7 +117,7 @@ describe('LocalStack storage round-trip', () => {
       secretAccessKey: SECRET_KEY,
       bucket: BUCKET,
     });
-    const authorizationPolicy = new AuthorizationPolicy();
+    const authorizationPolicy = createTestAuthorizationPolicy();
     const authorizationService = new AuthorizationService(authorizationPolicy);
     const unitOfWork = new DrizzleUnitOfWork(database);
     const entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);

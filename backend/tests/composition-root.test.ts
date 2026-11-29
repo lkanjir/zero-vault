@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { AuthorizationPolicy } from '../src/authorization/authorization-policy.js';
 import type { EntryAuthorizationContext } from '../src/authorization/authorization.js';
 import { CedarFilePolicy } from '../src/authorization/cedar/cedar-file-policy.js';
 import { generateFileDecisionTable } from '../src/authorization/cedar/generate-file-decision-table.js';
@@ -15,6 +14,7 @@ import {
 } from '../src/composition-root.js';
 import type { AppLogger } from '../src/shared/logging/logger.js';
 import { TEST_CURSOR_SECRET } from './helpers/test-cursor-codec.js';
+import { createTestAuthorizationPolicy } from './helpers/test-authorization-policy.js';
 
 const TEST_S3_CONFIG: S3Config = {
   endpoint: 'http://localhost:4566',
@@ -33,7 +33,7 @@ describe('entrypoint composition roots', () => {
   it('wires only API services for createApiComposition', () => {
     const db = mock<Database>();
     const composition = createApiComposition(db, TEST_S3_CONFIG, TEST_CURSOR_CONFIG, {
-      authorizationPolicy: new AuthorizationPolicy(),
+      authorizationPolicy: createTestAuthorizationPolicy(),
     });
 
     expect(Object.keys(composition).sort()).toStrictEqual([

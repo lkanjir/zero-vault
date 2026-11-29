@@ -4,7 +4,6 @@ import type {
   AuthorizationAction,
   EntryAuthorizationContext,
 } from '../authorization.js';
-import { isFileAuthorizationAction } from '../authorization-policy.js';
 import type {
   AuthorizationDecisionPolicy,
   PolicyContext,
@@ -14,6 +13,7 @@ import { toCedarFileFacts } from './cedar-file-facts.js';
 import { CedarFilePolicy } from './cedar-file-policy.js';
 import type { CedarFileAuthorizationFacts, CedarFileEvaluator } from './cedar-file-policy.js';
 import { groupSharedFilePageDecisions } from './cedar-shared-file-page.js';
+import { fileDecisionActions } from './file-decision-table-index.js';
 
 type ShadowDecision = AccessLevel | 'hidden' | 'visible' | 'unexpected_allow' | boolean;
 
@@ -66,7 +66,7 @@ export class CedarShadowPolicy implements AuthorizationDecisionPolicy {
     if (
       context.scope !== 'entry' ||
       context.resource.kind !== 'file' ||
-      !isFileAuthorizationAction(action)
+      !fileDecisionActions.some((fileAction) => fileAction === action)
     ) {
       return;
     }

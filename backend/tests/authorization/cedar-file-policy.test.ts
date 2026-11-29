@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import type { AuthorizationAction } from '../../src/authorization/authorization.js';
 import { CedarFilePolicy } from '../../src/authorization/cedar/cedar-file-policy.js';
 import type { CedarFileAuthorizationFacts } from '../../src/authorization/cedar/cedar-file-policy.js';
@@ -34,59 +33,54 @@ const SHARED_FILE: CedarFileAuthorizationFacts = {
   now: NOW,
 };
 
-function legacyAllows(
-  policy: AuthorizationPolicy,
-  action: AuthorizationAction,
-  facts: CedarFileAuthorizationFacts,
-) {
-  return policy.can(action, {
-    scope: 'entry',
-    actor: facts.actor,
-    resource: {
-      id: facts.file.id,
-      ownerId: facts.file.ownerId,
-      ownerActive: facts.file.ownerActive,
-      kind: 'file',
-      deletedAt: facts.file.deleted ? NOW : null,
-    },
-    relationship: { grant: facts.grant },
-    environment: { now: facts.now },
-  }).allowed;
-}
+const VIEWER_ACTIONS = ['entry:read', 'file:download'];
+const EDITOR_ACTIONS = ['entry:read', 'entry:rename', 'file:download', 'file:replace'];
 
 describe('CedarFilePolicy', () => {
   const cedar = new CedarFilePolicy();
-  const legacy = new AuthorizationPolicy();
 
   it.each([
-    { scenario: 'an active owner', facts: { ...SHARED_FILE, actor: OWNER, grant: null } },
-    { scenario: 'a viewer', facts: SHARED_FILE },
-    { scenario: 'an editor', facts: { ...SHARED_FILE, grant: EDITOR_GRANT } },
-    { scenario: 'a missing grant', facts: { ...SHARED_FILE, grant: null } },
+    {
+      scenario: 'an active owner',
+      facts: { ...SHARED_FILE, actor: OWNER, grant: null },
+      allowedActions: FILE_ACTIONS,
+    },
+    { scenario: 'a viewer', facts: SHARED_FILE, allowedActions: VIEWER_ACTIONS },
+    {
+      scenario: 'an editor',
+      facts: { ...SHARED_FILE, grant: EDITOR_GRANT },
+      allowedActions: EDITOR_ACTIONS,
+    },
+    { scenario: 'a missing grant', facts: { ...SHARED_FILE, grant: null }, allowedActions: [] },
     {
       scenario: 'a grant expiring one millisecond before the request',
       facts: { ...SHARED_FILE, grant: { ...VIEWER_GRANT, expiresAt: new Date(NOW.getTime() - 1) } },
+      allowedActions: [],
     },
     {
       scenario: 'a grant expiring exactly at the request time',
       facts: { ...SHARED_FILE, grant: { ...VIEWER_GRANT, expiresAt: NOW } },
+      allowedActions: [],
     },
     {
       scenario: 'a grant expiring one millisecond after the request',
       facts: { ...SHARED_FILE, grant: { ...VIEWER_GRANT, expiresAt: new Date(NOW.getTime() + 1) } },
+      allowedActions: VIEWER_ACTIONS,
     },
     {
       scenario: 'a deleted file',
       facts: { ...SHARED_FILE, file: { ...FILE, deleted: true }, grant: EDITOR_GRANT },
+      allowedActions: [],
     },
     {
       scenario: 'an inactive owner with an active editor grant',
       facts: { ...SHARED_FILE, file: { ...FILE, ownerActive: false }, grant: EDITOR_GRANT },
+      allowedActions: [],
     },
-  ])('matches TypeScript for all file actions with $scenario', ({ facts }) => {
-    for (const action of FILE_ACTIONS) {
-      expect(cedar.allows(action, facts), action).toBe(legacyAllows(legacy, action, facts));
-    }
+  ])('allows exactly the expected file actions with $scenario', ({ facts, allowedActions }) => {
+    expect(FILE_ACTIONS.filter((action) => cedar.allows(action, facts))).toStrictEqual(
+      allowedActions,
+    );
   });
 
   it('denies every file action for an inactive actor', () => {

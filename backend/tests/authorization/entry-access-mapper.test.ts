@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import type { EntryAuthorizationContext } from '../../src/authorization/authorization.js';
 import { EntryAccessMapper } from '../../src/authorization/entry-access-mapper.js';
 import type { FileGrantPermission } from '../../src/sharing/file-grant.js';
+import { createTestAuthorizationPolicy } from '../helpers/test-authorization-policy.js';
 
 const NOW = new Date('2026-07-30T12:00:00Z');
 const OWNER_ID = 1;
 const RECIPIENT_ID = 2;
 
 describe('EntryAccessMapper', () => {
-  const mapper = new EntryAccessMapper(new AuthorizationPolicy());
+  const mapper = new EntryAccessMapper(createTestAuthorizationPolicy());
 
   it('maps every owner file capability from the authorization policy', () => {
     expect(mapper.map(makeContext({ kind: 'file' }))).toStrictEqual({

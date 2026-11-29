@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { AuditRepository } from '../../src/audit/audit-repository.js';
-import { AuthorizationPolicy } from '../../src/authorization/authorization-policy.js';
 import { EntryAccessMapper } from '../../src/authorization/entry-access-mapper.js';
 import type { AuthorizedEntry, EntryAuthorizer } from '../../src/authorization/entry-authorizer.js';
 import type { TransactionContext, UnitOfWork } from '../../src/db/unit-of-work.js';
@@ -14,6 +13,7 @@ import { AppError } from '../../src/shared/errors/api/app-error.js';
 import type { User } from '../../src/user/user.js';
 import { createFakeUnitOfWork } from '../helpers/fake-unit-of-work.js';
 import { createTestCursorCodec } from '../helpers/test-cursor-codec.js';
+import { createTestAuthorizationPolicy } from '../helpers/test-authorization-policy.js';
 
 const CURSOR_CODEC = createTestCursorCodec();
 
@@ -52,7 +52,7 @@ describe('EntryService', () => {
       entryAuthorizer,
       repository,
       auditRepository,
-      new EntryAccessMapper(new AuthorizationPolicy()),
+      new EntryAccessMapper(createTestAuthorizationPolicy()),
       CURSOR_CODEC,
     );
   });

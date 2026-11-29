@@ -6,7 +6,6 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuditRepository } from '../../../src/audit/audit-repository.js';
 import { PostgresAuditRepository } from '../../../src/audit/postgres-audit-repository.js';
-import { AuthorizationPolicy } from '../../../src/authorization/authorization-policy.js';
 import { AuthorizationService } from '../../../src/authorization/authorization-service.js';
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
@@ -17,6 +16,7 @@ import { auditEvents, entries, fileGrants, files, users } from '../../../src/db/
 import { FileSharingService } from '../../../src/sharing/file-sharing-service.js';
 import { PostgresFileGrantRepository } from '../../../src/sharing/postgres-file-grant-repository.js';
 import { createTestCursorCodec } from '../../helpers/test-cursor-codec.js';
+import { createTestAuthorizationPolicy } from '../../helpers/test-authorization-policy.js';
 
 const ISSUER = 'https://issuer.example.test/realms/zero-vault';
 const SHA256 = 'a'.repeat(64);
@@ -49,7 +49,7 @@ describe('PostgresFileGrantRepository and FileSharingService', () => {
       migrationsFolder: path.resolve(process.cwd(), 'drizzle'),
     });
 
-    const policy = new AuthorizationPolicy();
+    const policy = createTestAuthorizationPolicy();
     unitOfWork = new DrizzleUnitOfWork(database);
     const authorizationService = new AuthorizationService(policy);
     entryAuthorizer = new PostgresEntryAuthorizer(authorizationService);
