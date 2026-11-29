@@ -30,7 +30,7 @@ services:
       context: .
       dockerfile: Containerfile
       args:
-        KEYCLOAK_VERSION: ${KEYCLOAK_VERSION:-26.7.0}
+        KEYCLOAK_VERSION: ${KEYCLOAK_VERSION:-26.8.0}
 
     restart: unless-stopped
 
