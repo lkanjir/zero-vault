@@ -4,14 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { fileDecisionGrantRoles } from '../dist/authorization/cedar/file-decision-table-index.js';
+import { fileDecisionTablePath, renderFileDecisionRules } from './file-decision-table.mjs';
 
 const cedar = process.env.CEDAR ?? 'cedar';
 const cvc5 = process.env.CVC5 ?? 'cvc5';
 const schema = fileURLToPath(
-  new URL('../src/authorization/cedar/policies/file.cedarschema', import.meta.url),
+  new URL('../dist/authorization/cedar/policies/file.cedarschema', import.meta.url),
 );
 const policy = fileURLToPath(
-  new URL('../src/authorization/cedar/policies/file.cedar', import.meta.url),
+  new URL('../dist/authorization/cedar/policies/file.cedar', import.meta.url),
 );
 const contract = fileURLToPath(
   new URL('../tests/authorization/cedar/file-contract.cedar', import.meta.url),
@@ -75,6 +77,44 @@ function verifySharedFileGrouping(args, roleScopes, action) {
   }
 }
 
+function createTableProof(directory) {
+  const table = JSON.parse(readFileSync(fileDecisionTablePath, 'utf8'));
+  const tableRules = join(directory, 'file-decision-table.cedar');
+  writeFileSync(tableRules, renderFileDecisionRules(table));
+
+  // Cedar models the grant role as String. At runtime it comes from a PostgreSQL enum.
+  const scopedPolicy = join(directory, 'file-policy-with-known-grant-roles.cedar');
+  const roles = fileDecisionGrantRoles.map((role) => JSON.stringify(role)).join(', ');
+  writeFileSync(
+    scopedPolicy,
+    `${readFileSync(policy, 'utf8')}\nforbid(principal is User, action, resource is File)
+when {
+  if context has grant then ![${roles}].contains(context.grant.permission) else false
+};\n`,
+  );
+
+  for (const path of [tableRules, scopedPolicy]) {
+    runCedar(['validate', '--deny-warnings', '--schema', schema, '--policies', path]);
+  }
+  return {
+    tableRules,
+    scopedPolicy,
+    remainingActions: new Set(table.actions.map((action) => `Action::${JSON.stringify(action)}`)),
+  };
+}
+
+function verifyFileDecisionTable(args, proof, action) {
+  if (!proof.remainingActions.delete(action)) {
+    throw new Error(`Missing file decision table action: ${action}`);
+  }
+  requireProof(
+    [...args, 'equivalent', '--policies1', proof.scopedPolicy, '--policies2', proof.tableRules],
+    '✓ Policy sets are equivalent: VERIFIED',
+    `${action}: built file decision table matches the policy`,
+  );
+  process.stdout.write(`Verified built file decision table for ${action}\n`);
+}
+
 runCedar(['validate', '--deny-warnings', '--schema', schema, '--policies', policy]);
 runCedar(['validate', '--deny-warnings', '--schema', schema, '--policies', contract]);
 
@@ -89,7 +129,7 @@ const policies = Object.entries(policySet.staticPolicies).map(([id, rule]) => ({
   json: JSON.stringify({ ...policySet, staticPolicies: { [id]: rule } }),
 }));
 
-function verifyPolicies(roleScopes) {
+function verifyPolicies(roleScopes, tableProof) {
   let environments = 0;
   let sharedFileEnvironments = 0;
   for (const [namespace, { actions }] of Object.entries(schemaJson)) {
@@ -127,9 +167,12 @@ function verifyPolicies(roleScopes) {
             '✓ Policy sets are equivalent: VERIFIED',
             `${request}: policy matches the contract`,
           );
-          if (namespace === '' && principal === 'User' && resource === 'File') {
-            verifySharedFileGrouping(args, roleScopes, name);
-            sharedFileEnvironments += 1;
+          if (principal === 'User' && resource === 'File') {
+            verifyFileDecisionTable(args, tableProof, action);
+            if (namespace === '') {
+              verifySharedFileGrouping(args, roleScopes, name);
+              sharedFileEnvironments += 1;
+            }
           }
           process.stdout.write(`Verified ${request}\n`);
           environments += 1;
@@ -138,6 +181,11 @@ function verifyPolicies(roleScopes) {
     }
   }
 
+  if (tableProof.remainingActions.size !== 0) {
+    throw new Error(
+      `Unexpected file decision table actions: ${[...tableProof.remainingActions].join(', ')}`,
+    );
+  }
   if (environments === 0 || sharedFileEnvironments === 0) {
     throw new Error(
       'No Cedar request environments were verified for the file and listing policies.',
@@ -150,7 +198,7 @@ function verifyPolicies(roleScopes) {
 
 const proofDirectory = mkdtempSync(join(tmpdir(), 'zero-vault-cedar-proof-'));
 try {
-  verifyPolicies(createSharedFileRoleScopes(proofDirectory));
+  verifyPolicies(createSharedFileRoleScopes(proofDirectory), createTableProof(proofDirectory));
 } finally {
   rmSync(proofDirectory, { recursive: true, force: true });
 }

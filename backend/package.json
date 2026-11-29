@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc -p tsconfig.json && node scripts/copy-cedar-policies.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/build-cedar-assets.mjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:test": "tsc --noEmit -p tests/tsconfig.json",
@@ -20,7 +20,7 @@
     "db:migrate": "drizzle-kit migrate",
     "start:migrate": "node dist/db/migrate.js",
     "check": "npm run typecheck && npm run lint && npm run format:check",
-    "verify:cedar": "node scripts/verify-cedar.mjs",
+    "verify:cedar": "npm run build && node scripts/verify-cedar.mjs",
     "test:unit": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
