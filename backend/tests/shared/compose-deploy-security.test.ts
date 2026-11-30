@@ -56,6 +56,16 @@ describe('staging database storage', () => {
   });
 });
 
+describe('Keycloak deployment', () => {
+  it('starts without importing or configuring the development realm', () => {
+    const composeContent = readFileSync(KEYCLOAK_COMPOSE_DEPLOY_PATH, 'utf8');
+    const keycloak = getBlock(composeContent, '  keycloak:');
+
+    expect(getBlock(keycloak, '    command:')).not.toContain('--import-realm');
+    expect(getBlock(keycloak, '    environment:')).not.toMatch(/^\s+ZERO_VAULT_/m);
+  });
+});
+
 describe('compose.deploy.yaml security hardening', () => {
   const composeContent = readFileSync(COMPOSE_DEPLOY_PATH, 'utf8');
 
