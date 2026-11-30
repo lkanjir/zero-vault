@@ -386,8 +386,13 @@ export class EntryService {
     });
   }
 
-  async deleteEntry(user: User, entryId: string): Promise<void> {
+  async deleteEntry(user: User, entryId: string, recursive = false): Promise<void> {
     await this.unitOfWork.run(async (tx) => {
+      if (recursive) {
+        // Tree mutations take the owner lock before any source or destination entry locks.
+        await this.entryRepository.lockOwnerFolderTree(user.id, tx);
+      }
+
       const { entry } = await this.entryAuthorizer.authorizeForUpdate(
         {
           actor: user,
@@ -398,7 +403,7 @@ export class EntryService {
       );
 
       const deletedAt = new Date();
-      await this.entryRepository.deleteEntry({ entry, deletedAt }, tx);
+      await this.entryRepository.deleteEntry({ entry, deletedAt, recursive }, tx);
 
       await this.auditRepository.record(
         {

@@ -264,7 +264,26 @@ describe('entry routes', () => {
     expect(response.status).toBe(204);
     expect(response.headers['ratelimit-policy']).toContain('"entry-mutation"');
     expect(response.text).toBe('');
-    expect(entryService.deleteEntry).toHaveBeenCalledExactlyOnceWith(USER, ENTRY_ID);
+    expect(entryService.deleteEntry).toHaveBeenCalledExactlyOnceWith(USER, ENTRY_ID, false);
+  });
+
+  it('passes explicit confirmation to delete a directory and its contents', async () => {
+    const response = await request(createTestApp(entryService)).delete(
+      `/entries/${ENTRY_ID}?recursive=true`,
+    );
+
+    expect(response.status).toBe(204);
+    expect(entryService.deleteEntry).toHaveBeenCalledExactlyOnceWith(USER, ENTRY_ID, true);
+  });
+
+  it('rejects an invalid recursive confirmation before deleting', async () => {
+    const response = await request(createTestApp(entryService)).delete(
+      `/entries/${ENTRY_ID}?recursive=yes`,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'invalid_request_query' });
+    expect(entryService.deleteEntry).not.toHaveBeenCalled();
   });
 
   it('returns folder_not_empty when a non-empty folder cannot be deleted', async () => {

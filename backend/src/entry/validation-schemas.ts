@@ -69,3 +69,10 @@ export type EntryUpdateRequest = z.infer<typeof updateEntryBodySchema>;
 export const entryIdParamsSchema = z.object({
   entryId: z.uuid(),
 });
+
+export const deleteEntryQuerySchema = z.object({
+  recursive: z
+    .enum(['true', 'false'], { error: 'Parametar recursive mora biti true ili false.' })
+    .optional()
+    .transform((value) => value === 'true'),
+});

@@ -18,6 +18,7 @@ export class DeleteEntryDialog {
   private readonly dialogRef = inject(DialogRef);
 
   readonly data = inject<DeleteEntryDialogData>(DIALOG_DATA);
+  readonly deletingFolder = this.data.entry.kind === 'folder';
   readonly submitting = signal(false);
   readonly deleteError = signal<string | null>(null);
 
@@ -29,7 +30,7 @@ export class DeleteEntryDialog {
     this.submitting.set(true);
     this.deleteError.set(null);
 
-    const result = await this.entryActions.deleteEntry(this.data.entry.id);
+    const result = await this.entryActions.deleteEntry(this.data.entry.id, this.deletingFolder);
 
     this.submitting.set(false);
     if (result.ok) {
@@ -48,7 +49,7 @@ export class DeleteEntryDialog {
 function deleteErrorMessage(error: ApiError): string {
   switch (error.code) {
     case 'folder_not_empty':
-      return 'Direktorij nije prazan. Prvo obriši ili premjesti njegov sadržaj.';
+      return 'Direktorij nije prazan i nije obrisan.';
     case 'entry_not_found':
       return 'Stavka koju pokušavaš obrisati više ne postoji.';
     default:

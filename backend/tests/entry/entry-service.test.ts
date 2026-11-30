@@ -458,7 +458,11 @@ describe('EntryService', () => {
       },
       tx,
     );
-    expect(repository.deleteEntry).toHaveBeenCalledExactlyOnceWith({ entry, deletedAt: NOW }, tx);
+    expect(repository.deleteEntry).toHaveBeenCalledExactlyOnceWith(
+      { entry, deletedAt: NOW, recursive: false },
+      tx,
+    );
+    expect(repository.lockOwnerFolderTree).not.toHaveBeenCalled();
     expect(auditRepository.record).toHaveBeenCalledExactlyOnceWith(
       {
         ownerId: USER.id,
@@ -468,6 +472,23 @@ describe('EntryService', () => {
         action: 'entry.deleted',
         occurredAt: NOW,
       },
+      tx,
+    );
+  });
+
+  it('locks the owner tree before authorizing a recursive delete', async () => {
+    const entryId = '20000000-0000-4000-8000-000000000001';
+    const entry = makeEntry({ id: 10, publicId: entryId, kind: 'folder', name: 'Reports' });
+    entryAuthorizer.authorizeForUpdate.mockResolvedValue(makeAuthorizedEntry(entry));
+
+    await service.deleteEntry(USER, entryId, true);
+
+    expect(repository.lockOwnerFolderTree).toHaveBeenCalledExactlyOnceWith(USER.id, tx);
+    expect(repository.lockOwnerFolderTree).toHaveBeenCalledBefore(
+      entryAuthorizer.authorizeForUpdate,
+    );
+    expect(repository.deleteEntry).toHaveBeenCalledExactlyOnceWith(
+      { entry, deletedAt: NOW, recursive: true },
       tx,
     );
   });

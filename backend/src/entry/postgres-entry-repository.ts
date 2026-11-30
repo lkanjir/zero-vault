@@ -13,8 +13,8 @@ import type {
   UpdateEntryCommand,
   UpdatedEntryRecord,
 } from './entry-repository.js';
-import { eq, isNull, sql, and, or, gt, type SQL, ilike, asc, desc, lt } from 'drizzle-orm';
-import { entries, files } from '../db/schema.js';
+import { eq, isNull, sql, and, or, gt, type SQL, ilike, asc, desc, lt, inArray } from 'drizzle-orm';
+import { entries, files, uploadIntents } from '../db/schema.js';
 import type { Database, Transaction } from '../db/db-client.js';
 import type { TransactionContext } from '../db/unit-of-work.js';
 import type { EntryListCursor } from './entry-list-cursor.js';
@@ -22,7 +22,10 @@ import type { Folder } from '../folder/folder.js';
 import type { Entry, EntryListSort } from './entry.js';
 import { mapEntryDatabaseError } from './map-entry-db-error.js';
 import { AppError } from '../shared/errors/api/app-error.js';
-import { enqueueObjectDeletionInTransaction } from '../object-deletion/object-deletion-helpers.js';
+import {
+  enqueueObjectDeletionInTransaction,
+  enqueueObjectDeletionsInTransaction,
+} from '../object-deletion/object-deletion-helpers.js';
 import { MAX_FOLDER_TREE_DEPTH } from '../folder/validation-schemas.js';
 import { resolveParentContextInTransaction } from './resolve-parent-id-in-transaction.js';
 
@@ -37,16 +40,7 @@ type QueryDbRow = {
   sizeBytes: number | null;
 };
 
-type EntryDeletionTarget =
-  | {
-      id: number;
-      kind: 'folder';
-    }
-  | {
-      id: number;
-      kind: 'file';
-      objectKey: string;
-    };
+const MAX_RECURSIVE_DELETE_ENTRIES = 10_000;
 
 export class PostgresEntryRepository implements EntryRepository {
   constructor(private readonly db: Database) {}
@@ -394,39 +388,117 @@ export class PostgresEntryRepository implements EntryRepository {
     return resolveParentContextInTransaction(tx, ownerId, parentId);
   }
 
-  async deleteEntry(command: DeleteEntryCommand, tx: TransactionContext): Promise<void> {
+  async deleteEntry(
+    { entry, deletedAt, recursive }: DeleteEntryCommand,
+    tx: TransactionContext,
+  ): Promise<void> {
     try {
-      const target = await this.resolveEntryDeletionTarget(tx, command.entry);
-      await this.softDeleteEntry(tx, command.entry.ownerId, target.id, command.deletedAt);
-
-      if (target.kind === 'file') {
-        await enqueueObjectDeletionInTransaction(tx, {
-          objectKey: target.objectKey,
-          reason: 'deleted_file',
-        });
+      if (entry.kind === 'folder') {
+        if (recursive) {
+          await this.deleteFolderSubtree(tx, entry, deletedAt);
+        } else {
+          await this.assertFolderEmpty(tx, entry.ownerId, entry.id);
+          await this.softDeleteEntries(tx, entry.ownerId, [entry.id], deletedAt);
+        }
+        return;
       }
+
+      const objectKey = await this.requireFileObjectKey(tx, entry.id);
+      await this.softDeleteEntries(tx, entry.ownerId, [entry.id], deletedAt);
+      await enqueueObjectDeletionInTransaction(tx, { objectKey, reason: 'deleted_file' });
     } catch (error) {
       throw mapEntryDatabaseError(error);
     }
   }
 
-  private async resolveEntryDeletionTarget(
-    tx: Transaction,
-    entry: Entry,
-  ): Promise<EntryDeletionTarget> {
-    if (entry.kind === 'folder') {
-      await this.assertFolderEmpty(tx, entry.ownerId, entry.id);
-      return {
-        id: entry.id,
-        kind: 'folder',
-      };
+  private async deleteFolderSubtree(tx: Transaction, root: Entry, deletedAt: Date): Promise<void> {
+    const folderIds = await this.lockFolderSubtree(tx, root);
+    // Upload finalization holds a parent key-share lock. Scan files after locking all parents
+    // so this statement sees files published by transactions we waited for.
+    const remaining = MAX_RECURSIVE_DELETE_ENTRIES - folderIds.length;
+    const fileEntries = await tx
+      .select({ id: entries.id })
+      .from(entries)
+      .where(
+        and(
+          eq(entries.ownerId, root.ownerId),
+          inArray(entries.parentId, folderIds),
+          eq(entries.kind, 'file'),
+          isNull(entries.deletedAt),
+        ),
+      )
+      .orderBy(asc(entries.id))
+      .limit(remaining + 1)
+      .for('update');
+    if (fileEntries.length > remaining) {
+      throw new AppError('folder_delete_too_many_entries');
     }
 
-    return {
-      id: entry.id,
-      kind: 'file',
-      objectKey: await this.requireFileObjectKey(tx, entry.id),
-    };
+    const fileIds = fileEntries.map(({ id }) => id);
+    await this.softDeleteEntries(tx, root.ownerId, [...folderIds, ...fileIds], deletedAt);
+    if (fileIds.length === 0) return;
+
+    // Read object keys in a fresh statement after acquiring the entry locks. A replacement
+    // that held a lock first may have committed a different key while we waited.
+    const objects = await tx
+      .select({
+        objectKey: files.objectKey,
+        singlePartFinalizeDeadline: uploadIntents.finalizeDeadline,
+      })
+      .from(files)
+      .leftJoin(
+        uploadIntents,
+        and(eq(uploadIntents.objectKey, files.objectKey), eq(uploadIntents.uploadMode, 'single')),
+      )
+      .where(inArray(files.entryId, fileIds));
+    if (objects.length !== fileIds.length) {
+      throw new Error('File entry is missing metadata');
+    }
+
+    await enqueueObjectDeletionsInTransaction(
+      tx,
+      objects.map(({ objectKey, singlePartFinalizeDeadline }) => ({
+        objectKey,
+        reason: 'deleted_file',
+        // Keep cleanup pending through the single-part upload window and its finalization grace.
+        ...(singlePartFinalizeDeadline && singlePartFinalizeDeadline > deletedAt
+          ? { availableAt: singlePartFinalizeDeadline }
+          : {}),
+      })),
+    );
+  }
+
+  private async lockFolderSubtree(tx: Transaction, root: Entry): Promise<number[]> {
+    const folderIds = [root.id];
+    let parents = [root.id];
+
+    for (let depth = 1; parents.length > 0; depth += 1) {
+      const remaining = MAX_RECURSIVE_DELETE_ENTRIES - folderIds.length;
+      const children = await tx
+        .select({ id: entries.id })
+        .from(entries)
+        .where(
+          and(
+            eq(entries.ownerId, root.ownerId),
+            inArray(entries.parentId, parents),
+            eq(entries.kind, 'folder'),
+            isNull(entries.deletedAt),
+          ),
+        )
+        .orderBy(asc(entries.id))
+        .limit(remaining + 1)
+        .for('update');
+      if (children.length > remaining) {
+        throw new AppError('folder_delete_too_many_entries');
+      }
+      if (depth >= MAX_FOLDER_TREE_DEPTH && children.length > 0) {
+        throw new AppError('folder_depth_limit_exceeded');
+      }
+      parents = children.map(({ id }) => id);
+      folderIds.push(...parents);
+    }
+
+    return folderIds;
   }
 
   private async assertFolderEmpty(
@@ -465,23 +537,25 @@ export class PostgresEntryRepository implements EntryRepository {
     return file.objectKey;
   }
 
-  private async softDeleteEntry(
+  private async softDeleteEntries(
     tx: Transaction,
     ownerId: number,
-    entryId: number,
+    entryIds: number[],
     deletedAt: Date,
   ): Promise<void> {
-    const [deletedEntry] = await tx
+    const deletedEntries = await tx
       .update(entries)
       .set({
         deletedAt,
         updatedAt: deletedAt,
       })
-      .where(and(eq(entries.id, entryId), eq(entries.ownerId, ownerId), isNull(entries.deletedAt)))
+      .where(
+        and(inArray(entries.id, entryIds), eq(entries.ownerId, ownerId), isNull(entries.deletedAt)),
+      )
       .returning({ id: entries.id });
 
-    if (!deletedEntry) {
-      throw new Error('Failed to delete entry');
+    if (deletedEntries.length !== entryIds.length) {
+      throw new Error('Failed to delete every locked entry');
     }
   }
 

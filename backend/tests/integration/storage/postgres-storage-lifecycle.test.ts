@@ -23,7 +23,7 @@ import { generateFileDecisionTable } from '../../../src/authorization/cedar/gene
 import { EntryAccessMapper } from '../../../src/authorization/entry-access-mapper.js';
 import { PostgresEntryAuthorizer } from '../../../src/authorization/postgres-entry-authorizer.js';
 import { createApiAuthorizationPolicy } from '../../../src/composition-root.js';
-import { createDatabase, type Database } from '../../../src/db/db-client.js';
+import { createDatabase, type Database, type Transaction } from '../../../src/db/db-client.js';
 import { DrizzleUnitOfWork } from '../../../src/db/unit-of-work.js';
 import { EntryService } from '../../../src/entry/entry-service.js';
 import { PostgresEntryRepository } from '../../../src/entry/postgres-entry-repository.js';
@@ -808,6 +808,221 @@ describe('PostgreSQL storage lifecycle', () => {
       expect(await database.select().from(objectDeletionJobs)).toHaveLength(0);
     });
 
+    it('deletes only the selected subtree and hides its files from sharing and download', async () => {
+      const owner = toDomainUser(await createUser());
+      const viewer = toDomainUser(await createUser());
+      const root = await createFolder(owner.id, 'Reports');
+      const child = await createFolder(owner.id, 'Archived', root.id);
+      const summary = await createFile(owner.id, root.id, 'summary.txt', 'objects/summary');
+      const shared = await createFile(owner.id, child.id, 'shared.txt', 'objects/shared');
+      const elsewhere = await createFile(owner.id, null, 'outside.txt', 'objects/outside');
+      await sharingService.shareFile(owner, shared.publicId, {
+        recipientEmail: viewer.email,
+        permission: 'viewer',
+        expiresAt: null,
+      });
+      const page = { cursor: null, limit: 50 };
+      await expect(sharingService.listSharedFiles(viewer, page)).resolves.toMatchObject({
+        items: [{ id: shared.publicId }],
+      });
+      await expect(sharingService.listSharedByMeFiles(owner, page)).resolves.toMatchObject({
+        items: [{ id: shared.publicId }],
+      });
+      await expect(entryService.deleteEntry(viewer, root.publicId, true)).rejects.toMatchObject({
+        code: 'entry_not_found',
+      });
+
+      await entryService.deleteEntry(owner, root.publicId, true);
+
+      const stored = await database.select().from(entries).orderBy(asc(entries.id));
+      const deletionTime = stored[0]?.deletedAt;
+      expect(deletionTime).toBeInstanceOf(Date);
+      expect(stored.map(({ id, deletedAt }) => ({ id, deletedAt }))).toStrictEqual([
+        { id: root.id, deletedAt: deletionTime },
+        { id: child.id, deletedAt: deletionTime },
+        { id: summary.id, deletedAt: deletionTime },
+        { id: shared.id, deletedAt: deletionTime },
+        { id: elsewhere.id, deletedAt: null },
+      ]);
+      const jobs = await database
+        .select()
+        .from(objectDeletionJobs)
+        .orderBy(asc(objectDeletionJobs.objectKey));
+      expect(jobs.map(({ objectKey, reason }) => ({ objectKey, reason }))).toStrictEqual([
+        { objectKey: 'objects/shared', reason: 'deleted_file' },
+        { objectKey: 'objects/summary', reason: 'deleted_file' },
+      ]);
+      await expect(sharingService.listSharedFiles(viewer, page)).resolves.toMatchObject({
+        items: [],
+      });
+      await expect(sharingService.listSharedByMeFiles(owner, page)).resolves.toMatchObject({
+        items: [],
+      });
+      await expect(
+        entryService.listEntries(owner, {
+          ...page,
+          parentId: null,
+          search: null,
+          kind: null,
+          sort: 'name-asc',
+        }),
+      ).resolves.toMatchObject({ items: [{ id: elsewhere.publicId }] });
+      const download = new FileDownloadService(
+        unitOfWork,
+        entryAuthorizer,
+        fileRepository,
+        auditRepository,
+        createStubStorage(),
+      );
+      await expect(download.createDownloadUrl(viewer, shared.publicId)).rejects.toMatchObject({
+        code: 'entry_not_found',
+      });
+      expect(
+        await database.select().from(auditEvents).where(eq(auditEvents.action, 'entry.deleted')),
+      ).toMatchObject([{ entryId: root.id, ownerId: owner.id, actorUserId: owner.id }]);
+    });
+
+    it('rolls back the entire subtree and its deletion jobs when audit writing fails', async () => {
+      const owner = toDomainUser(await createUser());
+      const root = await createFolder(owner.id, 'Reports');
+      await createFile(owner.id, root.id, 'report.txt', 'objects/report');
+      vi.spyOn(auditRepository, 'record').mockRejectedValueOnce(new Error('audit write failed'));
+
+      await expect(entryService.deleteEntry(owner, root.publicId, true)).rejects.toThrow(
+        'audit write failed',
+      );
+
+      const stored = await database.select({ deletedAt: entries.deletedAt }).from(entries);
+      expect(stored).toStrictEqual([{ deletedAt: null }, { deletedAt: null }]);
+      expect(await database.select().from(objectDeletionJobs)).toStrictEqual([]);
+    });
+
+    it('includes files published while waiting on a descendant folder lock and uses the latest object keys', async () => {
+      const owner = toDomainUser(await createUser());
+      const root = await createFolder(owner.id, 'Reports');
+      const child = await createFolder(owner.id, 'Drafts', root.id);
+      const replaced = await createFile(owner.id, child.id, 'replaced.txt', 'objects/before');
+      const locked = deferred();
+      const release = deferred();
+      const publishing = database.transaction(async (tx) => {
+        await resolveParentIdInTransaction(tx, owner.id, child.publicId);
+        await tx
+          .select({ id: entries.id })
+          .from(entries)
+          .where(eq(entries.id, replaced.id))
+          .for('update');
+        locked.resolve();
+        await release.promise;
+        await tx
+          .update(files)
+          .set({ objectKey: 'objects/after' })
+          .where(eq(files.entryId, replaced.id));
+        return createFile(owner.id, child.id, 'published.txt', 'objects/published', tx);
+      });
+      await locked.promise;
+
+      const deletion = entryService.deleteEntry(owner, root.publicId, true);
+      try {
+        await expect(
+          Promise.race([deletion.then(() => 'deleted'), delay(100, 'waiting')]),
+        ).resolves.toBe('waiting');
+      } finally {
+        release.resolve();
+        await Promise.all([publishing, deletion]);
+      }
+
+      const [published] = await database
+        .select()
+        .from(entries)
+        .where(eq(entries.id, (await publishing).id));
+      expect(published?.deletedAt).toBeInstanceOf(Date);
+      const jobs = await database
+        .select()
+        .from(objectDeletionJobs)
+        .orderBy(asc(objectDeletionJobs.objectKey));
+      expect(jobs.map(({ objectKey }) => objectKey)).toStrictEqual([
+        'objects/after',
+        'objects/published',
+      ]);
+    });
+
+    it('rejects a subtree beyond the synchronous limit before changing entries or queuing jobs', async () => {
+      const owner = toDomainUser(await createUser());
+      const root = await createFolder(owner.id, 'Large tree');
+      await database.execute(sql`
+        INSERT INTO entries (owner_id, parent_id, kind, name)
+        SELECT ${owner.id}, ${root.id}, 'folder', 'Child ' || n
+        FROM generate_series(1, 10000) AS n
+      `);
+
+      await expect(entryService.deleteEntry(owner, root.publicId, true)).rejects.toMatchObject({
+        code: 'folder_delete_too_many_entries',
+      });
+
+      const [count] = await database
+        .select({
+          deleted: sql<number>`count(*) filter (where ${entries.deletedAt} is not null)::int`,
+        })
+        .from(entries);
+      expect(count?.deleted).toBe(0);
+      expect(await database.select().from(objectDeletionJobs)).toStrictEqual([]);
+    });
+
+    it('can delete a directory with 9,999 files and enqueue every object', async () => {
+      const owner = toDomainUser(await createUser());
+      const root = await createFolder(owner.id, 'Large directory');
+      await database.execute(sql`
+        WITH new_files AS (
+          INSERT INTO entries (owner_id, parent_id, kind, name)
+          SELECT ${owner.id}, ${root.id}, 'file', 'file-' || n
+          FROM generate_series(1, 9999) AS n
+          RETURNING id, name
+        )
+        INSERT INTO files (entry_id, object_key, size_bytes, sha256)
+        SELECT id, 'objects/' || name, 12, ${SHA256} FROM new_files
+      `);
+
+      await entryService.deleteEntry(owner, root.publicId, true);
+
+      const [count] = await database
+        .select({ active: sql<number>`count(*) filter (where ${entries.deletedAt} is null)::int` })
+        .from(entries);
+      expect(count?.active).toBe(0);
+      const [jobs] = await database
+        .select({ queued: sql<number>`count(*)::int` })
+        .from(objectDeletionJobs);
+      expect(jobs?.queued).toBe(9999);
+    });
+
+    it('keeps a file that moves out of the subtree before recursive deletion takes the tree lock', async () => {
+      const owner = toDomainUser(await createUser());
+      const root = await createFolder(owner.id, 'Reports');
+      const file = await createFile(owner.id, root.id, 'moving.txt', 'objects/moving');
+      const locked = deferred();
+      const release = deferred();
+      const move = database.transaction(async (tx) => {
+        await entryRepository.lockOwnerFolderTree(owner.id, tx);
+        locked.resolve();
+        await release.promise;
+        await tx.update(entries).set({ parentId: null }).where(eq(entries.id, file.id));
+      });
+      await locked.promise;
+
+      const deletion = entryService.deleteEntry(owner, root.publicId, true);
+      try {
+        await expect(
+          Promise.race([deletion.then(() => 'deleted'), delay(100, 'waiting')]),
+        ).resolves.toBe('waiting');
+      } finally {
+        release.resolve();
+        await Promise.all([move, deletion]);
+      }
+
+      const [moved] = await database.select().from(entries).where(eq(entries.id, file.id));
+      expect(moved).toMatchObject({ parentId: null, deletedAt: null });
+      expect(await database.select().from(objectDeletionJobs)).toStrictEqual([]);
+    });
+
     it('waits for an active parent key-share lock before deleting the folder', async () => {
       const owner = await createUser();
       const folder = await createFolder(owner.id, 'Locked parent');
@@ -1583,8 +1798,9 @@ describe('PostgreSQL storage lifecycle', () => {
     parentId: number | null,
     name: string,
     objectKey: string,
+    connection: Database | Transaction = database,
   ) {
-    const [entry] = await database
+    const [entry] = await connection
       .insert(entries)
       .values({
         ownerId,
@@ -1598,7 +1814,7 @@ describe('PostgreSQL storage lifecycle', () => {
       throw new Error('Failed to create integration test file entry');
     }
 
-    await database.insert(files).values({
+    await connection.insert(files).values({
       entryId: entry.id,
       objectKey,
       contentType: 'text/plain',
@@ -1655,6 +1871,14 @@ describe('PostgreSQL storage lifecycle', () => {
     };
   }
 });
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
 
 function toDomainUser(user: { id: number; publicId: string; email?: string }): User {
   const now = new Date('2026-07-28T10:00:00.000Z');

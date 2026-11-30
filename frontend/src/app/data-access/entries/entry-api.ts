@@ -36,8 +36,11 @@ export class EntryApi {
     return this.http.patch<EntryListItem>(`/api/entries/${encoded}`, request);
   }
 
-  deleteEntry(entryId: string): Observable<void> {
+  deleteEntry(entryId: string, recursive = false): Observable<void> {
     const encoded = encodeURIComponent(entryId);
-    return this.http.delete<void>(`/api/entries/${encoded}`);
+    return this.http.delete<void>(
+      `/api/entries/${encoded}`,
+      recursive ? { params: { recursive } } : undefined,
+    );
   }
 }

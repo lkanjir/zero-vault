@@ -95,6 +95,11 @@ export const errorCatalog = {
     status: 409,
     message: 'Direktorij nije moguće obrisati jer nije prazan.',
   },
+  folder_delete_too_many_entries: {
+    status: 409,
+    message:
+      'Direktorij sadrži previše stavki za brisanje odjednom. Obriši dio sadržaja i pokušaj ponovno.',
+  },
 
   folder_path_conflict: {
     status: 409,

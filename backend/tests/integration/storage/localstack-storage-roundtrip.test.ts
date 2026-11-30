@@ -297,6 +297,58 @@ describe('LocalStack storage round-trip', () => {
     );
   });
 
+  it('hides a recursively deleted file immediately and cleans up a later signed PUT', async () => {
+    const user = await createUser('recursive-delete-owner');
+    const root = await entryService.createFolder(user, { name: 'Reports', parentId: null });
+    const child = await entryService.createFolder(user, { name: 'Archive', parentId: root.id });
+    const content = Buffer.from('Report stored under a nested directory');
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    const upload = await uploadService.createUpload(user, {
+      parentFolderId: child.id,
+      fileName: 'report.txt',
+      contentType: 'text/plain',
+      size: content.length,
+      sha256,
+    });
+    if (upload.uploadMode !== 'single') throw new Error('Expected single-part upload');
+    const put = () =>
+      fetch(upload.uploadUrl, {
+        method: 'PUT',
+        headers: upload.requiredHeaders,
+        body: content,
+      });
+    expect((await put()).status).toBe(200);
+    const file = await uploadService.completeUpload(user, upload.uploadId);
+    const [intent] = await database
+      .select()
+      .from(uploadIntents)
+      .where(eq(uploadIntents.uploadId, upload.uploadId));
+    if (!intent?.uploadUrlExpiresAt) throw new Error('Single-part upload intent is missing');
+
+    await entryService.deleteEntry(user, root.id, true);
+    await expect(fileDownloadService.createDownloadUrl(user, file.id)).rejects.toMatchObject({
+      code: 'entry_not_found',
+    });
+    const [job] = await database
+      .select()
+      .from(objectDeletionJobs)
+      .where(eq(objectDeletionJobs.objectKey, intent.objectKey));
+    expect(job).toMatchObject({ availableAt: intent.finalizeDeadline, attemptCount: 0 });
+    expect(intent.finalizeDeadline.getTime()).toBeGreaterThan(intent.uploadUrlExpiresAt.getTime());
+
+    // The signed URL can still write after the database deletion.
+    expect((await put()).status).toBe(200);
+    // Make this job due to test the worker without waiting for the saved grace period.
+    await database
+      .update(objectDeletionJobs)
+      .set({ availableAt: new Date(0) })
+      .where(eq(objectDeletionJobs.objectKey, intent.objectKey));
+    await expect(deletionProcessor.processNext()).resolves.toBe(true);
+    await expect(storage.getObjectStream(intent.objectKey)).rejects.toBeInstanceOf(
+      StorageObjectNotFoundError,
+    );
+  });
+
   it('signs URLs against publicOrigin while running internal operations against S3_ENDPOINT', async () => {
     const splitStorage = new S3ObjectStorage({
       endpoint: localstackEndpoint,

@@ -84,6 +84,7 @@ export type UpdatedEntryRecord = {
 export type DeleteEntryCommand = {
   entry: Entry;
   deletedAt: Date;
+  recursive: boolean;
 };
 
 export type EntryParentContext = {

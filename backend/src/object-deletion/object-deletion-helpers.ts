@@ -6,6 +6,7 @@ export type EnqueueObjectDeletionCommand = {
   objectKey: string;
   reason: ObjectDeletionReason;
   s3UploadId?: string | null;
+  availableAt?: Date;
 };
 
 export async function enqueueObjectDeletionInTransaction(
@@ -31,6 +32,7 @@ export async function enqueueObjectDeletionsInTransaction(
         objectKey: command.objectKey,
         reason: command.reason,
         s3UploadId: command.s3UploadId ?? null,
+        availableAt: command.availableAt,
       })),
     )
     .onConflictDoNothing({ target: objectDeletionJobs.objectKey })

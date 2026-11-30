@@ -1,11 +1,17 @@
 <div class="w-md max-w-[90vw] rounded-lg bg-background p-6 shadow-xl">
   <h2 class="mb-3 text-lg font-bold">
-    {{ data.entry.kind === 'folder' ? 'Obriši direktorij' : 'Obriši datoteku' }}
+    {{ deletingFolder ? 'Obriši direktorij' : 'Obriši datoteku' }}
   </h2>
 
   <p class="text-foreground-muted">
     Želiš li obrisati <span class="font-semibold text-foreground">"{{ data.entry.name }}"</span>?
   </p>
+
+  @if (deletingFolder) {
+    <p class="mt-2 text-sm text-foreground-muted">
+      Izbrisat će se sve datoteke i poddirektoriji, uključujući dijeljene datoteke.
+    </p>
+  }
 
   @if (deleteError()) {
     <p class="mt-4 text-sm text-danger">{{ deleteError() }}</p>
@@ -27,7 +33,13 @@
       [disabled]="submitting()"
       (click)="confirmDelete()"
     >
-      {{ submitting() ? 'Brisanje...' : 'Obriši' }}
+      @if (submitting()) {
+        Brisanje...
+      } @else if (deletingFolder) {
+        Obriši direktorij i sadržaj
+      } @else {
+        Obriši
+      }
     </button>
   </div>
 </div>

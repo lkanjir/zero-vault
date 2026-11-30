@@ -1,6 +1,7 @@
 import express, { type RequestHandler, type Router } from 'express';
 import type { EntryService } from './entry-service.js';
 import {
+  deleteEntryQuerySchema,
   entryIdParamsSchema,
   listEntriesQuerySchema,
   updateEntryBodySchema,
@@ -79,13 +80,20 @@ export function createEntryRouter(deps: EntryRouterDeps): Router {
   router.delete(
     '/:entryId',
     entryMutationRateLimiter,
-    validateRequest({ params: entryIdParamsSchema }, async (req, res, validated) => {
-      const user = requireUser(req);
+    validateRequest(
+      { params: entryIdParamsSchema, query: deleteEntryQuerySchema },
+      async (req, res, validated) => {
+        const user = requireUser(req);
 
-      await deps.entryService.deleteEntry(user, validated.params.entryId);
+        await deps.entryService.deleteEntry(
+          user,
+          validated.params.entryId,
+          validated.query.recursive,
+        );
 
-      res.status(204).end();
-    }),
+        res.status(204).end();
+      },
+    ),
   );
 
   return router;
