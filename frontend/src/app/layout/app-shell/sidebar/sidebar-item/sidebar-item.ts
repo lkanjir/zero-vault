@@ -1,11 +1,11 @@
-import { Component, input } from '@angular/core';
+import { Component, input, output } from '@angular/core';
 import { Icon } from '../../../../shared/icon/icon';
 import { AppIconName } from '../../../../shared/icon/icon.types';
-import { RouterLink } from '@angular/router';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 
 @Component({
   selector: 'app-sidebar-item',
-  imports: [Icon, RouterLink],
+  imports: [Icon, RouterLink, RouterLinkActive],
   templateUrl: './sidebar-item.html',
 })
 export class SidebarItem {
@@ -14,4 +14,5 @@ export class SidebarItem {
   readonly text = input.required<string>();
   readonly link = input<string | null>(null);
   readonly badgeCount = input<number>(0);
+  readonly actionTriggered = output<void>();
 }

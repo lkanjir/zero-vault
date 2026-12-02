@@ -39,7 +39,11 @@ const LOAD_MORE_THRESHOLD = 10;
     CdkMenuItem,
     CdkTargetMenuAim,
   ],
+  providers: [SharedWithMeStore],
   templateUrl: './shared-with-me-files.html',
+  host: {
+    class: 'block h-full min-h-0',
+  },
 })
 export class SharedWithMeFiles implements OnInit, AfterViewInit {
   readonly store = inject(SharedWithMeStore);

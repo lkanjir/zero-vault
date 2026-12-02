@@ -28,6 +28,7 @@ import {
   LucideSquarePen,
   LucideTrash2,
   LucideUser,
+  LucideUsers,
   LucideX,
   provideLucideIcons,
 } from '@lucide/angular';
@@ -45,6 +46,7 @@ export const appConfig: ApplicationConfig = {
       LucideSearch,
       LucidePlus,
       LucideUser,
+      LucideUsers,
       LucideCloud,
       LucideShare2,
       LucidePanelLeft,

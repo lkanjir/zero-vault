@@ -26,48 +26,55 @@
     </button>
   </div>
 
-  <app-sidebar-item
-    [sidebarOpen]="open()"
-    [iconName]="'cloud'"
-    [text]="'Moj disk'"
-    [link]="'/drive'"
-  >
-  </app-sidebar-item>
+  <nav aria-label="Glavna navigacija" class="flex flex-col gap-0.5">
+    <app-sidebar-item
+      [sidebarOpen]="open()"
+      [iconName]="'cloud'"
+      [text]="'Moj disk'"
+      [link]="'/drive'"
+    />
 
-  <app-sidebar-item
-    [sidebarOpen]="open()"
-    [iconName]="'share-2'"
-    [text]="'Dijeljene datoteke'"
-    [link]="'/share'"
-  >
-  </app-sidebar-item>
+    <app-sidebar-item
+      [sidebarOpen]="open()"
+      [iconName]="'users'"
+      [text]="'Dijeljeno sa mnom'"
+      [link]="'/shared-with-me'"
+    />
 
-  <app-sidebar-item
-    (click)="transfersRequested.emit()"
-    [sidebarOpen]="open()"
-    [iconName]="'arrow-up-down'"
-    [badgeCount]="failedTransferCount()"
-    [text]="'Aktivni prijenosi'"
-  >
-  </app-sidebar-item>
+    <app-sidebar-item
+      [sidebarOpen]="open()"
+      [iconName]="'share-2'"
+      [text]="'Datoteke koje dijelim'"
+      [link]="'/shared-by-me'"
+    />
 
-  <app-sidebar-item
-    [sidebarOpen]="open()"
-    [iconName]="'gallery-vertical-end'"
-    [text]="'Pregled aktivnosti'"
-    [link]="'/audit'"
-  >
-  </app-sidebar-item>
+    <app-sidebar-item
+      (actionTriggered)="transfersRequested.emit()"
+      [sidebarOpen]="open()"
+      [iconName]="'arrow-up-down'"
+      [badgeCount]="failedTransferCount()"
+      [text]="'Aktivni prijenosi'"
+    />
+
+    <app-sidebar-item
+      [sidebarOpen]="open()"
+      [iconName]="'gallery-vertical-end'"
+      [text]="'Pregled aktivnosti'"
+      [link]="'/audit'"
+    />
+  </nav>
 
   <button
     type="button"
     (click)="logoutRequested.emit()"
-    class="mt-auto grid h-12 shrink-0 cursor-pointer grid-cols-[4rem_minmax(0,1fr)] items-center rounded-md hover:bg-surface-hover"
+    [attr.title]="open() ? null : 'Odjava'"
+    [attr.aria-label]="open() ? null : 'Odjava'"
+    class="mt-auto grid h-12 shrink-0 cursor-pointer grid-cols-[4rem_minmax(0,1fr)] items-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground"
   >
     <span class="flex items-center justify-center">
       <app-icon [name]="'log-out'" />
     </span>
 
-    <span class="truncate text-left text-lg font-semibold">Odjava</span>
+    <span class="truncate pr-3 text-left text-base font-semibold">Odjava</span>
   </button>
 </aside>

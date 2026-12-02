@@ -12,6 +12,7 @@ import {
 import { Icon } from '../../shared/icon/icon';
 import { FileSizePipe } from '../../shared/pipes/file-size-pipe';
 import { SharedByMeStore } from './state/shared-by-me-store';
+import { FileSharesStore } from './state/file-shares-store';
 import { SharedByMeFile } from '../../data-access/sharing/sharing-models';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Dialog } from '@angular/cdk/dialog';
@@ -22,7 +23,11 @@ const LOAD_MORE_THRESHOLD = 10;
 @Component({
   selector: 'app-shared-by-me-files',
   imports: [ScrollingModule, DatePipe, Icon, FileSizePipe],
+  providers: [SharedByMeStore, FileSharesStore],
   templateUrl: './shared-by-me-files.html',
+  host: {
+    class: 'block h-full min-h-0',
+  },
 })
 export class SharedByMeFiles implements OnInit, AfterViewInit {
   private readonly destroyRef = inject(DestroyRef);

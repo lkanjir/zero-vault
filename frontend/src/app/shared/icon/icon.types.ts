@@ -3,6 +3,7 @@ export const appIconNames = [
   'plus',
   'cloud',
   'user',
+  'users',
   'share-2',
   'panel-left',
   'panel-left-close',
