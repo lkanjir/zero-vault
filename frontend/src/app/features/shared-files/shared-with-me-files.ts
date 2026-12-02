@@ -1,36 +1,24 @@
-import {
-  AfterViewInit,
-  Component,
-  DestroyRef,
-  DOCUMENT,
-  inject,
-  OnInit,
-  signal,
-  TrackByFunction,
-  viewChild,
-} from '@angular/core';
-import { SharedWithMeStore } from './state/shared-with-me-store';
-import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
-import { SharedWithMeFile } from '../../data-access/sharing/sharing-models';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, DOCUMENT, inject, OnInit, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { Dialog } from '@angular/cdk/dialog';
+import { CdkContextMenuTrigger, CdkMenu, CdkMenuItem, CdkTargetMenuAim } from '@angular/cdk/menu';
+import { SharedWithMeStore } from './state/shared-with-me-store';
+import { SharedWithMeFile } from '../../data-access/sharing/sharing-models';
 import { Icon } from '../../shared/icon/icon';
 import { FileSizePipe } from '../../shared/pipes/file-size-pipe';
-import { CdkContextMenuTrigger, CdkMenu, CdkMenuItem, CdkTargetMenuAim } from '@angular/cdk/menu';
 import { EntryDownloadService } from '../drive/actions/download/entry-download-service';
 import { apiErrorMessage } from '../../shared/api-error';
-import { Dialog } from '@angular/cdk/dialog';
 import { RenameEntryDialog } from '../drive/rename-entry-dialog/rename-entry-dialog';
-import { EntryListItem, FileEntry } from '../../data-access/entries/entry-models';
+import { EntryListItem } from '../../data-access/entries/entry-models';
 import { TransferStore } from '../transfers/state/transfer-store';
 import { ReplaceContentDialog } from '../transfers/replace-content-dialog/replace-content-dialog';
+import { formatSharedFileCount } from './sharing-format';
 
-const LOAD_MORE_THRESHOLD = 10;
+const SCROLL_LOAD_MORE_THRESHOLD_PX = 240;
 
 @Component({
   selector: 'app-shared-with-me-files',
   imports: [
-    ScrollingModule,
     DatePipe,
     Icon,
     FileSizePipe,
@@ -45,15 +33,13 @@ const LOAD_MORE_THRESHOLD = 10;
     class: 'block h-full min-h-0',
   },
 })
-export class SharedWithMeFiles implements OnInit, AfterViewInit {
+export class SharedWithMeFiles implements OnInit {
   readonly store = inject(SharedWithMeStore);
   readonly transferStore = inject(TransferStore);
   readonly destroyRef = inject(DestroyRef);
   readonly document = inject(DOCUMENT);
   readonly entryDownloadService = inject(EntryDownloadService);
   readonly dialog = inject(Dialog);
-
-  readonly viewport = viewChild(CdkVirtualScrollViewport);
 
   private readonly downloadAbortController = new AbortController();
   private readonly _downloadFileIds = signal<ReadonlySet<string>>(new Set());
@@ -63,7 +49,14 @@ export class SharedWithMeFiles implements OnInit, AfterViewInit {
   readonly downloadError = this._downloadError.asReadonly();
   readonly contextMenuFile = signal<SharedWithMeFile | null>(null);
 
-  readonly trackFile: TrackByFunction<SharedWithMeFile> = (_index, file) => file.id;
+  readonly summaryCountLabel = computed(() => {
+    const count = this.store.files().length;
+    if (count === 0) {
+      return null;
+    }
+
+    return formatSharedFileCount(count, this.store.hasMore());
+  });
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -75,27 +68,36 @@ export class SharedWithMeFiles implements OnInit, AfterViewInit {
     this.store.load();
   }
 
-  ngAfterViewInit(): void {
-    const viewport = this.viewport();
-    if (!viewport) {
-      return;
-    }
-
-    viewport.renderedRangeStream.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ end }) => {
-      const loadedCount = this.store.files().length;
-
-      if (loadedCount > 0 && loadedCount - end <= LOAD_MORE_THRESHOLD) {
-        this.store.loadMore();
-      }
-    });
+  refresh(): void {
+    this.store.load();
   }
 
   retry(): void {
     this.store.retry();
   }
 
+  loadMore(): void {
+    this.store.loadMore();
+  }
+
   retryLoadMore(): void {
     this.store.retryLoadMore();
+  }
+
+  onListScroll(event: Event): void {
+    const container = event.target as HTMLElement | null;
+    if (!container) {
+      return;
+    }
+
+    const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
+    if (remaining <= SCROLL_LOAD_MORE_THRESHOLD_PX) {
+      this.store.loadMore();
+    }
+  }
+
+  dismissDownloadError(): void {
+    this._downloadError.set(null);
   }
 
   async download(file: SharedWithMeFile): Promise<void> {
