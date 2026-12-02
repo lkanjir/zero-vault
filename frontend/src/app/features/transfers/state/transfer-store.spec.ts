@@ -727,6 +727,319 @@ describe('TransferStore', () => {
       error: { code: 'folder_path_conflict' },
     });
   });
+
+  it('preserves saved files and snaps uploadedBytes and progress when cancelling a folder upload with in-flight bytes', async () => {
+    const file1Size = SINGLE_PART_MAX_BYTES + 100;
+    const file2Size = SINGLE_PART_MAX_BYTES + 100;
+    const file3Size = SINGLE_PART_MAX_BYTES + 100;
+    const file4Size = SINGLE_PART_MAX_BYTES + 100;
+    const totalSize = file1Size + file2Size + file3Size + file4Size;
+
+    const file1 = createFakeSizedFile('saved.bin', file1Size);
+    const file2 = createFakeSizedFile('inflight-a.bin', file2Size);
+    const file3 = createFakeSizedFile('inflight-b.bin', file3Size);
+    const file4 = createFakeSizedFile('queued.bin', file4Size);
+
+    vi.spyOn(uploadExecutor, 'uploadMultipart').mockImplementation(
+      ({ file, signal, onLoadedBytes }) => {
+        if (file === file1) {
+          onLoadedBytes?.(file.size);
+          return Promise.resolve([{ partNumber: 1, etag: '"e1"', sha256: 'a'.repeat(64) }]);
+        }
+
+        // Report significant in-flight progress that must be discarded upon cancel
+        onLoadedBytes?.(Math.floor(file.size * 0.75));
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      },
+    );
+
+    const resultPromise = store.startFolderUpload(
+      {
+        rootName: 'PartialSave',
+        folderPaths: ['PartialSave'],
+        files: [file1, file2, file3, file4].map((file) => ({
+          file,
+          folderPath: 'PartialSave',
+          relativePath: `PartialSave/${file.name}`,
+        })),
+      },
+      null,
+    );
+
+    const treeReq = await waitForRequest(httpTesting, '/api/folders/tree');
+    treeReq.flush({ folders: { PartialSave: 'folder-partial' } });
+
+    const presignReqs = await waitForRequests(httpTesting, '/api/uploads/presign', 3);
+    for (const req of presignReqs) {
+      const fileName = (req.request.body as { fileName: string }).fileName;
+      req.flush({
+        uploadMode: 'multipart',
+        uploadId: `up-${fileName}`,
+        partSizeBytes: SINGLE_PART_MAX_BYTES,
+        partCount: 2,
+        finalizeDeadline: '2026-08-10T11:00:00.000Z',
+      });
+    }
+
+    // Complete file1 so it is saved on the server before cancellation
+    const complete1 = await waitForRequest(httpTesting, '/api/uploads/up-saved.bin/complete');
+    complete1.flush({ ...COMPLETED_FILE, id: 'saved-1', name: 'saved.bin', sizeBytes: file1Size });
+
+    // Wait for file4 to enter presign and be in-flight too, then verify inflated progress before cancel
+    const presign4 = await waitForRequest(httpTesting, '/api/uploads/presign');
+    presign4.flush({
+      uploadMode: 'multipart',
+      uploadId: 'up-queued.bin',
+      partSizeBytes: SINGLE_PART_MAX_BYTES,
+      partCount: 2,
+      finalizeDeadline: '2026-08-10T11:00:00.000Z',
+    });
+
+    await vi.waitFor(() => {
+      const current = store.transfers()[0];
+      expect(current?.kind).toBe('folder');
+      if (current?.kind === 'folder') {
+        expect(current.completedFiles).toBe(1);
+        expect(current.uploadedBytes).toBeGreaterThan(file1Size);
+      }
+    });
+
+    const transferId = store.transfers()[0]!.id;
+    store.cancelTransfer(transferId);
+
+    // Synchronously snapped to saved bytes only (25% = 1/4 files of equal size)
+    expect(store.transfers()[0]).toMatchObject({
+      kind: 'folder',
+      phase: 'cancelled',
+      completedFiles: 1,
+      uploadedBytes: file1Size,
+      totalSizeBytes: totalSize,
+      progress: 25,
+      bytesPerSecond: null,
+    });
+
+    // Only the in-flight uploads should be aborted, NOT the already-saved upload
+    for (const id of ['up-inflight-a.bin', 'up-inflight-b.bin', 'up-queued.bin']) {
+      const abortReq = await waitForRequest(httpTesting, `/api/uploads/${id}/abort`);
+      abortReq.flush(null, { status: 204, statusText: 'No Content' });
+    }
+    expect(httpTesting.match('/api/uploads/up-saved.bin/abort')).toHaveLength(0);
+
+    const result = await resultPromise;
+    expect(result).toMatchObject({
+      ok: false,
+      createdFolders: true,
+      completedFiles: 1,
+      failedFiles: 0,
+      cancelled: true,
+    });
+    expect(store.transfers()[0]).toMatchObject({
+      kind: 'folder',
+      phase: 'cancelled',
+      completedFiles: 1,
+      uploadedBytes: file1Size,
+      progress: 25,
+      bytesPerSecond: null,
+    });
+  });
+
+  it('counts a file whose /complete finishes during folder cancellation without aborting it', async () => {
+    const file1Size = SINGLE_PART_MAX_BYTES + 100;
+    const file2Size = SINGLE_PART_MAX_BYTES + 100;
+    const file1 = createFakeSizedFile('finalizing.bin', file1Size);
+    const file2 = createFakeSizedFile('still-uploading.bin', file2Size);
+
+    vi.spyOn(uploadExecutor, 'uploadMultipart').mockImplementation(
+      ({ file, signal, onLoadedBytes }) => {
+        if (file === file1) {
+          onLoadedBytes?.(file.size);
+          return Promise.resolve([{ partNumber: 1, etag: '"e1"', sha256: 'a'.repeat(64) }]);
+        }
+
+        onLoadedBytes?.(Math.floor(file.size * 0.5));
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      },
+    );
+
+    const resultPromise = store.startFolderUpload(
+      {
+        rootName: 'FinalizingRace',
+        folderPaths: ['FinalizingRace'],
+        files: [file1, file2].map((file) => ({
+          file,
+          folderPath: 'FinalizingRace',
+          relativePath: `FinalizingRace/${file.name}`,
+        })),
+      },
+      null,
+    );
+
+    const treeReq = await waitForRequest(httpTesting, '/api/folders/tree');
+    treeReq.flush({ folders: { FinalizingRace: 'folder-race' } });
+
+    const presignReqs = await waitForRequests(httpTesting, '/api/uploads/presign', 2);
+    for (const req of presignReqs) {
+      const fileName = (req.request.body as { fileName: string }).fileName;
+      req.flush({
+        uploadMode: 'multipart',
+        uploadId: `up-${fileName}`,
+        partSizeBytes: SINGLE_PART_MAX_BYTES,
+        partCount: 2,
+        finalizeDeadline: '2026-08-10T11:00:00.000Z',
+      });
+    }
+
+    // file1 is now in-flight on /complete when the user clicks Cancel
+    const complete1 = await waitForRequest(httpTesting, '/api/uploads/up-finalizing.bin/complete');
+
+    const transferId = store.transfers()[0]!.id;
+    store.cancelTransfer(transferId);
+
+    // Must NOT abort the upload already in /complete
+    expect(httpTesting.match('/api/uploads/up-finalizing.bin/abort')).toHaveLength(0);
+
+    // Only file2 is aborted
+    const abort2 = await waitForRequest(httpTesting, '/api/uploads/up-still-uploading.bin/abort');
+    abort2.flush(null, { status: 204, statusText: 'No Content' });
+
+    // Now /complete for file1 succeeds on the server
+    complete1.flush({
+      ...COMPLETED_FILE,
+      id: 'finalized-1',
+      name: 'finalizing.bin',
+      sizeBytes: file1Size,
+    });
+
+    const result = await resultPromise;
+    expect(result).toMatchObject({
+      ok: false,
+      createdFolders: true,
+      completedFiles: 1,
+      failedFiles: 0,
+      cancelled: true,
+    });
+    expect(store.transfers()[0]).toMatchObject({
+      kind: 'folder',
+      phase: 'cancelled',
+      completedFiles: 1,
+      uploadedBytes: file1Size,
+      progress: 50,
+    });
+  });
+
+  it('cancels a folder upload cleanly during preparing and computes zero-byte folder saved progress by file count', async () => {
+    // 1. Cancel during preparing
+    const preparingPromise = store.startFolderUpload(
+      {
+        rootName: 'PrepCancel',
+        folderPaths: ['PrepCancel'],
+        files: [
+          {
+            file: new File(['abc'], 'a.txt', { type: 'text/plain' }),
+            folderPath: 'PrepCancel',
+            relativePath: 'PrepCancel/a.txt',
+          },
+        ],
+      },
+      null,
+    );
+
+    const prepTreeReq = await waitForRequest(httpTesting, '/api/folders/tree');
+    const prepId = store.transfers()[0]!.id;
+    store.cancelTransfer(prepId);
+
+    expect(prepTreeReq.cancelled).toBe(true);
+    await expect(preparingPromise).resolves.toMatchObject({
+      ok: false,
+      createdFolders: false,
+      completedFiles: 0,
+      cancelled: true,
+    });
+    expect(store.transfers()[0]).toMatchObject({
+      kind: 'folder',
+      phase: 'cancelled',
+      completedFiles: 0,
+      uploadedBytes: 0,
+      progress: 0,
+    });
+
+    // 2. Cancel 0-byte folder upload after 1 of 2 empty files completes
+    const empty1 = new File([], 'e1.txt', { type: 'text/plain' });
+    const empty2 = new File([], 'e2.txt', { type: 'text/plain' });
+
+    vi.spyOn(uploadExecutor, 'uploadSinglePart').mockImplementation(({ file, signal }) => {
+      if (file === empty1) {
+        return Promise.resolve();
+      }
+
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    });
+
+    const zeroPromise = store.startFolderUpload(
+      {
+        rootName: 'ZeroBytes',
+        folderPaths: ['ZeroBytes'],
+        files: [
+          { file: empty1, folderPath: 'ZeroBytes', relativePath: 'ZeroBytes/e1.txt' },
+          { file: empty2, folderPath: 'ZeroBytes', relativePath: 'ZeroBytes/e2.txt' },
+        ],
+      },
+      null,
+    );
+
+    const zeroTreeReq = await waitForRequest(httpTesting, '/api/folders/tree');
+    zeroTreeReq.flush({ folders: { ZeroBytes: 'folder-zero' } });
+
+    const zeroPresigns = await waitForRequests(httpTesting, '/api/uploads/presign', 2);
+    for (const req of zeroPresigns) {
+      const fileName = (req.request.body as { fileName: string }).fileName;
+      req.flush({
+        uploadMode: 'single',
+        uploadId: `up-${fileName}`,
+        uploadUrl: `https://storage.example.test/${fileName}`,
+        expiresInSeconds: 600,
+        requiredHeaders: {
+          'Content-Type': 'text/plain',
+          'x-amz-checksum-sha256': '47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=',
+        },
+      });
+    }
+
+    const completeEmpty1 = await waitForRequest(httpTesting, '/api/uploads/up-e1.txt/complete');
+    completeEmpty1.flush({ ...COMPLETED_FILE, id: 'empty-1', name: 'e1.txt', sizeBytes: 0 });
+
+    await vi.waitFor(() => {
+      const transfer = store.transfers()[0];
+      expect(transfer?.kind === 'folder' && transfer.completedFiles === 1).toBe(true);
+    });
+
+    const zeroId = store.transfers()[0]!.id;
+    store.cancelTransfer(zeroId);
+
+    const abortEmpty2 = await waitForRequest(httpTesting, '/api/uploads/up-e2.txt/abort');
+    abortEmpty2.flush(null, { status: 204, statusText: 'No Content' });
+
+    await expect(zeroPromise).resolves.toMatchObject({
+      ok: false,
+      createdFolders: true,
+      completedFiles: 1,
+      cancelled: true,
+    });
+    expect(store.transfers()[0]).toMatchObject({
+      kind: 'folder',
+      phase: 'cancelled',
+      completedFiles: 1,
+      totalFiles: 2,
+      uploadedBytes: 0,
+      progress: 50,
+    });
+  });
 });
 
 function createFakeSizedFile(name: string, size: number, type = 'application/octet-stream'): File {

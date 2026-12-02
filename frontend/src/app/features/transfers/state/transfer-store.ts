@@ -55,6 +55,7 @@ export class TransferStore {
   private readonly _panelOpen = signal(false);
   private readonly activeControllers = new Map<string, AbortController>();
   private readonly activeUploadIdsByTransfer = new Map<string, Set<string>>();
+  private readonly folderCancelHandlers = new Map<string, () => void>();
   private readonly abortedUploadIds = new Set<string>();
 
   readonly transfers = this._transfers.asReadonly();
@@ -144,6 +145,33 @@ export class TransferStore {
     let completedBytes = 0;
     const inFlightBytes = new Map<number, number>();
     const fileErrors: FolderTransferFileError[] = [];
+
+    const computeSavedProgress = (): number => {
+      if (batch.files.length === 0) {
+        return 0;
+      }
+
+      if (totalSizeBytes > 0) {
+        return Math.min(100, Math.round((completedBytes / totalSizeBytes) * 100));
+      }
+
+      return Math.min(100, Math.round((completedFiles / batch.files.length) * 100));
+    };
+
+    const patchCancelledSnapshot = (): void => {
+      this.patchFolderTransfer(transferId, {
+        phase: 'cancelled',
+        uploadedBytes: completedBytes,
+        completedFiles,
+        failedFiles,
+        progress: computeSavedProgress(),
+        bytesPerSecond: null,
+        error: null,
+        fileErrors: [...fileErrors],
+      });
+    };
+
+    this.folderCancelHandlers.set(transferId, patchCancelledSnapshot);
 
     try {
       const folderMap = await this.ensureFolderTreeChunked(
@@ -330,13 +358,7 @@ export class TransferStore {
           this.abortUploadBestEffort(uploadId);
         }
 
-        this.patchFolderTransfer(transferId, {
-          phase: 'cancelled',
-          completedFiles,
-          failedFiles,
-          bytesPerSecond: null,
-          error: null,
-        });
+        patchCancelledSnapshot();
 
         return {
           ok: false,
@@ -375,6 +397,7 @@ export class TransferStore {
     } finally {
       this.activeControllers.delete(transferId);
       this.activeUploadIdsByTransfer.delete(transferId);
+      this.folderCancelHandlers.delete(transferId);
       for (const uploadId of activeUploadIds) {
         this.abortedUploadIds.delete(uploadId);
       }
@@ -387,11 +410,16 @@ export class TransferStore {
       return;
     }
 
-    this.patchTransfer(transferId, {
-      phase: 'cancelled',
-      bytesPerSecond: null,
-      error: null,
-    });
+    const handleFolderCancel = this.folderCancelHandlers.get(transferId);
+    if (handleFolderCancel) {
+      handleFolderCancel();
+    } else {
+      this.patchTransfer(transferId, {
+        phase: 'cancelled',
+        bytesPerSecond: null,
+        error: null,
+      });
+    }
 
     this.activeControllers.get(transferId)?.abort();
 
@@ -540,6 +568,7 @@ export class TransferStore {
       }
 
       failureContext = 'finalizing';
+      activeUploadIds.delete(intent.uploadId);
       await firstValueFrom(
         this.uploadApi.complete(
           intent.uploadId,
@@ -550,7 +579,11 @@ export class TransferStore {
       return { kind: 'completed' };
     } catch (error) {
       if (isUploadCancelledError(error) || signal.aborted) {
-        if (createdUploadId !== null) {
+        if (
+          createdUploadId !== null &&
+          (failureContext !== 'finalizing' ||
+            !TERMINAL_SERVER_ERROR_CODES.has(toApiError(error).code))
+        ) {
           this.abortUploadBestEffort(createdUploadId);
         }
 
