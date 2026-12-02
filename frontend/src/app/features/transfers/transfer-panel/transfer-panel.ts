@@ -1,7 +1,7 @@
 import { Component, computed, input, output, signal } from '@angular/core';
 import { Icon } from '../../../shared/icon/icon';
 import { FileSizePipe } from '../../../shared/pipes/file-size-pipe';
-import { UploadTransfer } from '../state/transfer-models';
+import { FolderUploadTransfer, UploadTransfer } from '../state/transfer-models';
 
 @Component({
   selector: 'app-transfer-panel',
@@ -24,6 +24,10 @@ export class TransferPanel {
         transfer.phase === 'cancelled',
     ),
   );
+
+  hasFolderErrors(transfer: FolderUploadTransfer): boolean {
+    return transfer.fileErrors.length > 0 || transfer.error !== null;
+  }
 
   isExpanded(transferId: string): boolean {
     return this.expandedFolderIds().has(transferId);

@@ -4,6 +4,7 @@
   [class.translate-x-full]="!open()"
   [class.pointer-events-auto]="open()"
   [class.pointer-events-none]="!open()"
+  [attr.inert]="!open() ? '' : null"
 >
   <header class="flex h-16 shrink-0 items-center justify-between px-5">
     <h2 class="text-lg font-semibold">Aktivni prijenosi</h2>
@@ -113,9 +114,9 @@
         </section>
       } @else {
         <section class="px-5 pt-3">
-          <div class="flex items-center gap-2">
+          <div class="flex items-start gap-2.5">
             <div
-              class="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-hover text-foreground"
+              class="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-hover text-foreground"
             >
               <app-icon [name]="'folder'" [size]="24" />
             </div>
@@ -127,24 +128,26 @@
                 </span>
 
                 <div class="flex shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    (click)="toggleExpanded(transfer.id)"
-                    [attr.aria-expanded]="isExpanded(transfer.id)"
-                    [attr.aria-label]="
-                      isExpanded(transfer.id)
-                        ? 'Sakrij detalje prijenosa direktorija'
-                        : 'Prikaži detalje prijenosa direktorija'
-                    "
-                    class="cursor-pointer rounded-sm p-0.5 text-foreground-muted hover:bg-surface-hover hover:text-foreground"
-                  >
-                    <app-icon
-                      [name]="'chevron-down'"
-                      [size]="16"
-                      class="transition-transform duration-150"
-                      [class.rotate-180]="isExpanded(transfer.id)"
-                    />
-                  </button>
+                  @if (hasFolderErrors(transfer)) {
+                    <button
+                      type="button"
+                      (click)="toggleExpanded(transfer.id)"
+                      [attr.aria-expanded]="isExpanded(transfer.id)"
+                      [attr.aria-label]="
+                        isExpanded(transfer.id)
+                          ? 'Sakrij greške prijenosa direktorija'
+                          : 'Prikaži greške prijenosa direktorija'
+                      "
+                      class="cursor-pointer rounded-sm p-0.5 text-foreground-muted hover:bg-surface-hover hover:text-foreground"
+                    >
+                      <app-icon
+                        [name]="'chevron-down'"
+                        [size]="16"
+                        class="transition-transform duration-150"
+                        [class.rotate-180]="isExpanded(transfer.id)"
+                      />
+                    </button>
+                  }
 
                   @if (transfer.phase === 'preparing' || transfer.phase === 'uploading') {
                     <button
@@ -160,105 +163,149 @@
                 </div>
               </div>
 
-              <div class="mt-0.5 flex w-full items-center justify-between gap-2 text-xs">
-                <span class="truncate text-foreground-muted">
-                  @if (transfer.totalFiles === 0) {
-                    Prazan direktorij
-                  } @else {
-                    {{ transfer.completedFiles }}/{{ transfer.totalFiles }} datoteka ·
-                    {{ transfer.totalSizeBytes | fileSize }}
-                  }
-                </span>
+              @if (transfer.totalFiles === 0) {
+                <div class="mt-0.5 flex items-center justify-between gap-2 text-xs">
+                  <span class="text-foreground-muted">Prazan direktorij</span>
 
-                @switch (transfer.phase) {
-                  @case ('preparing') {
-                    <span class="shrink-0 text-foreground-muted">Kreiranje strukture…</span>
-                  }
+                  @switch (transfer.phase) {
+                    @case ('preparing') {
+                      <span class="shrink-0 text-foreground-muted">Kreiranje strukture…</span>
+                    }
 
-                  @case ('uploading') {
-                    <div class="flex shrink-0 items-center gap-2 text-foreground-muted">
-                      @if (transfer.bytesPerSecond !== null) {
-                        <span>{{ transfer.bytesPerSecond | fileSize }}/s</span>
-                      }
-                      <span>{{ transfer.progress ?? 0 }}%</span>
-                    </div>
-                  }
-
-                  @case ('finalizing') {
-                    <span class="shrink-0 text-foreground-muted">Dovršavanje…</span>
-                  }
-
-                  @case ('completed') {
-                    <span class="shrink-0 text-foreground-muted">Dovršeno</span>
-                  }
-
-                  @case ('cancelled') {
-                    <span class="shrink-0 text-foreground-muted">Otkazano</span>
-                  }
-
-                  @case ('failed') {
-                    @if (transfer.fileErrors.length > 0) {
-                      <span class="shrink-0 text-danger">
-                        Neuspjelo ({{ transfer.failedFiles }})
+                    @case ('uploading') {
+                      <span class="shrink-0 text-foreground-muted tabular-nums">
+                        {{ transfer.progress ?? 0 }}%
                       </span>
-                    } @else {
-                      <span class="truncate text-danger">
-                        {{ transfer.error?.message }}
+                    }
+
+                    @case ('finalizing') {
+                      <span class="shrink-0 text-foreground-muted">Dovršavanje…</span>
+                    }
+
+                    @case ('completed') {
+                      <span class="shrink-0 text-foreground-muted">Dovršeno</span>
+                    }
+
+                    @case ('cancelled') {
+                      <span class="shrink-0 text-foreground-muted">Zaustavljeno</span>
+                    }
+
+                    @case ('failed') {
+                      <span class="truncate text-danger" [title]="transfer.error?.message ?? ''">
+                        {{ transfer.error?.message ?? 'Neuspjelo' }}
                       </span>
                     }
                   }
-                }
-              </div>
+                </div>
+              } @else {
+                <div
+                  class="mt-0.5 flex items-center justify-between gap-2 text-xs text-foreground-muted"
+                >
+                  <span class="shrink-0">
+                    {{ transfer.completedFiles }}/{{ transfer.totalFiles }} datoteka
+                  </span>
+                  <span class="shrink-0 tabular-nums">
+                    {{ transfer.uploadedBytes | fileSize }} /
+                    {{ transfer.totalSizeBytes | fileSize }}
+                  </span>
+                </div>
+
+                <div class="mt-0.5 flex items-center justify-between gap-2 text-xs">
+                  @switch (transfer.phase) {
+                    @case ('preparing') {
+                      <span class="text-foreground-muted">Kreiranje strukture…</span>
+                    }
+
+                    @case ('uploading') {
+                      @if (transfer.bytesPerSecond !== null) {
+                        <span class="text-foreground-muted tabular-nums">
+                          {{ transfer.bytesPerSecond | fileSize }}/s
+                        </span>
+                      } @else {
+                        <span class="text-foreground-muted">—</span>
+                      }
+
+                      <span class="font-medium text-foreground-muted tabular-nums">
+                        {{ transfer.progress ?? 0 }}%
+                      </span>
+                    }
+
+                    @case ('finalizing') {
+                      <span class="text-foreground-muted">Dovršavanje…</span>
+                      <span class="text-foreground-muted tabular-nums">
+                        {{ transfer.progress ?? 100 }}%
+                      </span>
+                    }
+
+                    @case ('completed') {
+                      <span class="text-foreground-muted">Dovršeno</span>
+                      <span class="text-foreground-muted tabular-nums">100%</span>
+                    }
+
+                    @case ('cancelled') {
+                      <span class="text-foreground-muted">
+                        Zaustavljeno · {{ transfer.completedFiles }} od
+                        {{ transfer.totalFiles }} datoteka spremljeno
+                      </span>
+                    }
+
+                    @case ('failed') {
+                      @if (transfer.fileErrors.length > 0) {
+                        <span class="text-danger">Neuspjelo ({{ transfer.failedFiles }})</span>
+                      } @else {
+                        <span class="truncate text-danger" [title]="transfer.error?.message ?? ''">
+                          {{ transfer.error?.message }}
+                        </span>
+                      }
+                    }
+                  }
+                </div>
+              }
             </div>
           </div>
 
           <div class="mt-3 h-1 overflow-hidden rounded-full bg-border">
             <div
               class="h-full rounded-full transition-[width] duration-200 ease-out"
-              [class.bg-foreground]="transfer.phase !== 'failed'"
+              [class.bg-foreground]="transfer.phase !== 'failed' && transfer.phase !== 'cancelled'"
+              [class.bg-foreground-muted]="transfer.phase === 'cancelled'"
               [class.bg-danger]="transfer.phase === 'failed'"
               [style.width.%]="transfer.progress ?? 0"
             ></div>
           </div>
 
-          @if (!isExpanded(transfer.id) && transfer.fileErrors.length > 0) {
+          @if (hasFolderErrors(transfer) && !isExpanded(transfer.id)) {
             <button
               type="button"
               (click)="toggleExpanded(transfer.id)"
               class="mt-2 cursor-pointer text-xs font-medium text-danger hover:underline"
             >
-              Prikaži greške ({{ transfer.fileErrors.length }})
+              @if (transfer.fileErrors.length > 0) {
+                Prikaži greške ({{ transfer.fileErrors.length }})
+              } @else {
+                Prikaži grešku
+              }
             </button>
           }
 
-          @if (isExpanded(transfer.id)) {
-            <div class="mt-2 rounded-md border border-border bg-background/60 p-2.5 text-xs">
-              <p class="text-foreground-muted">
-                Direktoriji: {{ transfer.totalFolders }} · Preneseno:
-                {{ transfer.completedFiles }}/{{ transfer.totalFiles }}
-                @if (transfer.failedFiles > 0) {
-                  · Neuspjelo: {{ transfer.failedFiles }}
-                }
-              </p>
-
-              @if (transfer.error && transfer.fileErrors.length === 0) {
-                <p class="mt-1.5 text-danger">{{ transfer.error.message }}</p>
-              }
-
+          @if (hasFolderErrors(transfer) && isExpanded(transfer.id)) {
+            <div class="mt-2 rounded-md border border-danger/30 bg-background/60 p-2.5 text-xs">
               @if (transfer.fileErrors.length > 0) {
-                <ul class="mt-2 max-h-48 space-y-1.5 overflow-y-auto">
+                <ul class="max-h-48 space-y-2 overflow-y-auto">
                   @for (fileError of transfer.fileErrors; track $index) {
-                    <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                    <li class="border-t border-border/60 pt-2 first:border-t-0 first:pt-0">
                       <p
                         class="truncate font-medium text-foreground"
                         [title]="fileError.relativePath"
                       >
                         {{ fileError.relativePath }}
                       </p>
-                      <p class="text-danger">{{ fileError.message }}</p>
+                      <p class="mt-0.5 text-danger">{{ fileError.message }}</p>
                     </li>
                   }
                 </ul>
+              } @else if (transfer.error) {
+                <p class="text-danger">{{ transfer.error.message }}</p>
               }
             </div>
           }
