@@ -8,6 +8,7 @@ import { provideRouter } from '@angular/router';
 
 import { routes } from './app.routes';
 import {
+  LucideArrowLeft,
   LucideArrowUpDown,
   LucideChevronDown,
   LucideChevronRight,
@@ -32,6 +33,7 @@ import {
   LucideTrash2,
   LucideUpload,
   LucideUser,
+  LucideUserPlus,
   LucideUsers,
   LucideX,
   provideLucideIcons,
@@ -73,6 +75,8 @@ export const appConfig: ApplicationConfig = {
       LucideClock,
       LucideUpload,
       LucideRefreshCw,
+      LucideUserPlus,
+      LucideArrowLeft,
     ),
   ],
 };

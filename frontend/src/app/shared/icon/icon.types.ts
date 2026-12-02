@@ -25,6 +25,8 @@ export const appIconNames = [
   'clock',
   'upload',
   'refresh-cw',
+  'user-plus',
+  'arrow-left',
 ] as const;
 
 export type AppIconName = (typeof appIconNames)[number];

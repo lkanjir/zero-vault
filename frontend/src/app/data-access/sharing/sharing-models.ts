@@ -35,8 +35,8 @@ export type FileShare = {
 export type FileShareList = CursorPage<FileShare>;
 
 export type UpdateFileShareRequest = {
-  permission: FileSharePermission;
-  expiresAt: string | null;
+  permission?: FileSharePermission;
+  expiresAt?: string | null;
 };
 
 export type SharedByMeFile = FileEntry & {

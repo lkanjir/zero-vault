@@ -25,7 +25,7 @@ export type ShareFileDialogData = {
 })
 export class ShareFileDialog {
   private readonly sharingActions = inject(SharingActions);
-  private readonly dialogRef = inject(DialogRef);
+  private readonly dialogRef = inject<DialogRef<boolean>>(DialogRef);
 
   readonly data = inject<ShareFileDialogData>(DIALOG_DATA);
   readonly formModel = signal({
@@ -70,7 +70,7 @@ export class ShareFileDialog {
           });
 
           if (result.ok) {
-            this.dialogRef.close();
+            this.dialogRef.close(true);
             return;
           }
 
@@ -93,6 +93,6 @@ export class ShareFileDialog {
   );
 
   closeDialog(): void {
-    this.dialogRef.close();
+    this.dialogRef.close(false);
   }
 }
