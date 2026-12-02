@@ -192,6 +192,89 @@ describe('Drive drag-and-drop', () => {
       'folder-current',
     );
   });
+
+  it('activates drag overlay on dragover even if dragenter was missed and sets dropEffect=copy', () => {
+    const fixture = TestBed.createComponent(Drive);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    const dragOverEvent = createDragEvent(['application/x-moz-file']);
+    component.onDragOver(dragOverEvent);
+
+    expect(dragOverEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(dragOverEvent.dataTransfer?.dropEffect).toBe('copy');
+    expect(component.isDragOver()).toBe(true);
+
+    // Non-file dragover does not activate overlay or call preventDefault
+    component.resetDragState();
+    const textDragOver = createDragEvent(['text/plain']);
+    component.onDragOver(textDragOver);
+    expect(textDragOver.preventDefault).not.toHaveBeenCalled();
+    expect(component.isDragOver()).toBe(false);
+  });
+
+  it('resets drag overlay immediately when dragleave exits window or host, or on window dragend/blur/drop', () => {
+    const fixture = TestBed.createComponent(Drive);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    // Nested enters followed by relatedTarget === null (left viewport)
+    component.onDragEnter(createDragEvent(['Files']));
+    component.onDragEnter(createDragEvent(['Files']));
+    expect(component.isDragOver()).toBe(true);
+    component.onDragLeave(createDragEvent(['Files'], [], { relatedTarget: null }));
+    expect(component.isDragOver()).toBe(false);
+
+    // Nested enters followed by leaving host to an outside DOM element
+    const outsideEl = document.createElement('div');
+    document.body.append(outsideEl);
+    try {
+      component.onDragEnter(createDragEvent(['Files']));
+      component.onDragEnter(createDragEvent(['Files']));
+      component.onDragLeave(createDragEvent(['Files'], [], { relatedTarget: outsideEl }));
+      expect(component.isDragOver()).toBe(false);
+    } finally {
+      outsideEl.remove();
+    }
+
+    // Window dragend, blur, and drop clear stuck overlay
+    for (const eventName of ['dragend', 'blur', 'drop'] as const) {
+      component.onDragEnter(createDragEvent(['Files']));
+      expect(component.isDragOver()).toBe(true);
+      window.dispatchEvent(new Event(eventName));
+      expect(component.isDragOver()).toBe(false);
+    }
+  });
+
+  it('uploads files via dataTransfer.files fallback when DataTransferItemList yields nothing', async () => {
+    const fixture = TestBed.createComponent(Drive);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    const fallbackFile = new File(['fallback'], 'fallback.pdf', { type: 'application/pdf' });
+    const dropEvent = createDragEvent([], [], {
+      files: [fallbackFile],
+      rawItems: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => null,
+          getAsFile: () => null,
+        },
+      ],
+    });
+
+    component.onDrop(dropEvent);
+
+    await vi.waitFor(() => {
+      expect(driveStoreMock.reloadIfCurrent).toHaveBeenCalledExactlyOnceWith('folder-current');
+    });
+
+    expect(dropEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(transferStoreMock.startUploads).toHaveBeenCalledExactlyOnceWith(
+      [fallbackFile],
+      'folder-current',
+    );
+  });
 });
 
 function makeFileEntry(file: File): DropFileSystemFileEntry {
@@ -206,18 +289,31 @@ function makeFileEntry(file: File): DropFileSystemFileEntry {
 function createDragEvent(
   types: readonly string[],
   entries: readonly DropFileSystemEntry[] = [],
+  options?: {
+    files?: readonly File[];
+    rawItems?: readonly unknown[];
+    relatedTarget?: EventTarget | null;
+  },
 ): DragEvent {
-  return {
+  const event: Record<string, unknown> = {
     preventDefault: vi.fn(),
     dataTransfer: {
       types,
       dropEffect: 'none',
-      items: entries.map((entry) => ({
-        kind: 'file',
-        webkitGetAsEntry: () => entry,
-        getAsFile: () => null,
-      })),
-      files: [],
+      items:
+        options?.rawItems ??
+        entries.map((entry) => ({
+          kind: 'file',
+          webkitGetAsEntry: () => entry,
+          getAsFile: () => null,
+        })),
+      files: options?.files ?? [],
     },
-  } as unknown as DragEvent;
+  };
+
+  if (options && 'relatedTarget' in options) {
+    event['relatedTarget'] = options.relatedTarget;
+  }
+
+  return event as unknown as DragEvent;
 }

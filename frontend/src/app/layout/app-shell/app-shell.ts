@@ -7,7 +7,10 @@ import { CreateFolderDialog } from '../../features/drive/create-folder-dialog/cr
 import { DriveStore } from '../../features/drive/state/drive-store';
 import { TransferStore } from '../../features/transfers/state/transfer-store';
 import { TransferPanel } from '../../features/transfers/transfer-panel/transfer-panel';
-import { scanDirectoryInputFiles } from '../../features/transfers/folder-upload-scanner';
+import {
+  hasDraggedFiles,
+  scanDirectoryInputFiles,
+} from '../../features/transfers/folder-upload-scanner';
 import { AuthService } from '../../auth/auth-service';
 import { EntryKindFilter } from '../../data-access/entries/entry-models';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -17,6 +20,10 @@ import { filter, map } from 'rxjs';
   selector: 'app-app-shell',
   imports: [RouterOutlet, Topbar, Sidebar, DialogModule, TransferPanel],
   templateUrl: './app-shell.html',
+  host: {
+    '(window:dragover)': 'onWindowDragOver($event)',
+    '(window:drop)': 'onWindowDrop($event)',
+  },
 })
 export class AppShell {
   private readonly dialog = inject(Dialog);
@@ -94,6 +101,27 @@ export class AppShell {
 
   onKindChanged(kind: EntryKindFilter): void {
     this.driveStore.setKind(kind);
+  }
+
+  onWindowDragOver(event: DragEvent): void {
+    if (!hasDraggedFiles(event.dataTransfer)) {
+      return;
+    }
+
+    if (!event.defaultPrevented) {
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'none';
+      }
+    }
+  }
+
+  onWindowDrop(event: DragEvent): void {
+    if (!hasDraggedFiles(event.dataTransfer)) {
+      return;
+    }
+
+    event.preventDefault();
   }
 
   readonly isDriveRoute = toSignal(

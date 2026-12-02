@@ -4,6 +4,7 @@ import {
   DropFileSystemEntry,
   DropFileSystemFileEntry,
   extractDropItems,
+  hasDraggedFiles,
   scanDirectoryInputFiles,
   scanDroppedEntries,
 } from './folder-upload-scanner';
@@ -143,25 +144,171 @@ describe('folder-upload-scanner', () => {
     });
 
     expect(scanned.folders).toHaveLength(1);
-    expect(scanned.folders[0].folderPaths.length).toBe(65);
-    expect(scanned.folders[0].folderPaths.at(-1)?.split('/').length).toBe(65);
+    expect(scanned.folders[0].folderPaths.length).toBe(64);
+    expect(scanned.folders[0].folderPaths.at(-1)?.split('/').length).toBe(64);
   });
 
-  it('falls back to dataTransfer.files when items list is absent', () => {
+  it('includes files at depth 64 while omitting subdirectories at depth 65', async () => {
+    const deepFile = new File(['leaf'], 'leaf.txt', { type: 'text/plain' });
+    let currentDir = makeDirectoryEntry('d64', [
+      [makeFileEntry(deepFile), makeDirectoryEntry('d65', [[]])],
+    ]);
+    for (let depth = 63; depth >= 1; depth -= 1) {
+      currentDir = makeDirectoryEntry(`d${depth}`, [[currentDir]]);
+    }
+
+    const scanned = await scanDroppedEntries({
+      entries: [currentDir],
+      fallbackFiles: [],
+    });
+
+    expect(scanned.folders).toHaveLength(1);
+    expect(scanned.folders[0].folderPaths).toHaveLength(64);
+    expect(scanned.folders[0].folderPaths.at(-1)?.split('/').length).toBe(64);
+    expect(scanned.folders[0].files).toHaveLength(1);
+    expect(scanned.folders[0].files[0].file).toBe(deepFile);
+    expect(scanned.folders[0].files[0].folderPath.split('/').length).toBe(64);
+  });
+
+  it('falls back to dataTransfer.files when items list is absent or yields no entries/files', () => {
     const file = new File(['abc'], 'plain.txt');
-    const mockDataTransfer = {
+    const missingItemsTransfer = {
       items: undefined,
       files: [file],
     } as unknown as DataTransfer;
 
-    expect(extractDropItems(mockDataTransfer)).toStrictEqual({
+    expect(extractDropItems(missingItemsTransfer)).toStrictEqual({
       entries: [],
       fallbackFiles: [file],
     });
+
+    const emptyItemsTransfer = {
+      items: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => null,
+          getAsFile: () => null,
+        },
+      ],
+      files: [file],
+    } as unknown as DataTransfer;
+
+    expect(extractDropItems(emptyItemsTransfer)).toStrictEqual({
+      entries: [],
+      fallbackFiles: [file],
+    });
+
     expect(extractDropItems(null)).toStrictEqual({
       entries: [],
       fallbackFiles: [],
     });
+  });
+
+  it('recovers via item.getAsFile() when webkitGetAsEntry throws or fileEntry.file() fails', async () => {
+    const recoveredFromThrow = new File(['a'], 'throw-fallback.txt');
+    const recoveredFromReadError = new File(['b'], 'read-fallback.txt');
+
+    const failingFileEntry: DropFileSystemFileEntry = {
+      isFile: true,
+      isDirectory: false,
+      name: 'read-fallback.txt',
+      file: (_success, error) => error?.(new DOMException('Unreadable', 'NotReadableError')),
+    };
+
+    const mockDataTransfer = {
+      items: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => {
+            throw new Error('Unsupported');
+          },
+          getAsFile: () => recoveredFromThrow,
+        },
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => failingFileEntry,
+          getAsFile: () => recoveredFromReadError,
+        },
+      ],
+      files: [],
+    } as unknown as DataTransfer;
+
+    const extracted = extractDropItems(mockDataTransfer);
+    const scanned = await scanDroppedEntries(extracted);
+
+    expect(scanned.looseFiles).toStrictEqual([recoveredFromThrow, recoveredFromReadError]);
+  });
+
+  it('skips unreadable nested file entries and failing directory readers without aborting the drop', async () => {
+    const goodFile = new File(['good'], 'good.txt');
+    const brokenFileEntry: DropFileSystemFileEntry = {
+      isFile: true,
+      isDirectory: false,
+      name: 'broken.txt',
+      file: (_success, error) => error?.(new DOMException('Denied', 'NotReadableError')),
+    };
+    const brokenDirEntry: DropFileSystemDirectoryEntry = {
+      isFile: false,
+      isDirectory: true,
+      name: 'Locked',
+      createReader: () => ({
+        readEntries: (_success, error) => error?.(new DOMException('Denied', 'NotReadableError')),
+      }),
+    };
+    const rootDir = makeDirectoryEntry('Mixed', [
+      [brokenFileEntry, makeFileEntry(goodFile), brokenDirEntry],
+    ]);
+
+    const scanned = await scanDroppedEntries({
+      entries: [rootDir],
+      fallbackFiles: [],
+    });
+
+    expect(scanned.folders).toHaveLength(1);
+    expect(scanned.folders[0].folderPaths).toStrictEqual(['Mixed', 'Mixed/Locked']);
+    expect(scanned.folders[0].files.map((item) => item.relativePath)).toStrictEqual([
+      'Mixed/good.txt',
+    ]);
+  });
+
+  it('detects dragged files across standard types, Firefox type, files list, and DataTransferItem kind', () => {
+    expect(hasDraggedFiles(null)).toBe(false);
+    expect(hasDraggedFiles(undefined)).toBe(false);
+    expect(
+      hasDraggedFiles({
+        types: ['text/plain'],
+        files: [],
+        items: [{ kind: 'string' }],
+      } as unknown as DataTransfer),
+    ).toBe(false);
+    expect(
+      hasDraggedFiles({
+        types: ['Files'],
+        files: [],
+        items: [],
+      } as unknown as DataTransfer),
+    ).toBe(true);
+    expect(
+      hasDraggedFiles({
+        types: ['application/x-moz-file'],
+        files: [],
+        items: [],
+      } as unknown as DataTransfer),
+    ).toBe(true);
+    expect(
+      hasDraggedFiles({
+        types: [],
+        files: [new File(['x'], 'a.txt')],
+        items: [],
+      } as unknown as DataTransfer),
+    ).toBe(true);
+    expect(
+      hasDraggedFiles({
+        types: [],
+        files: [],
+        items: [{ kind: 'file' }],
+      } as unknown as DataTransfer),
+    ).toBe(true);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   computed,
   DestroyRef,
   DOCUMENT,
+  ElementRef,
   inject,
   OnInit,
   signal,
@@ -36,6 +37,7 @@ import { TransferStore } from '../transfers/state/transfer-store';
 import {
   extractDropItems,
   ExtractedDropItems,
+  hasDraggedFiles,
   scanDroppedEntries,
 } from '../transfers/folder-upload-scanner';
 import { ReplaceContentDialog } from '../transfers/replace-content-dialog/replace-content-dialog';
@@ -63,6 +65,9 @@ const LOAD_MORE_THRESHOLD = 10;
     '(dragover)': 'onDragOver($event)',
     '(dragleave)': 'onDragLeave($event)',
     '(drop)': 'onDrop($event)',
+    '(window:dragend)': 'resetDragState()',
+    '(window:blur)': 'resetDragState()',
+    '(window:drop)': 'resetDragState()',
   },
 })
 export class Drive implements OnInit, AfterViewInit {
@@ -75,6 +80,7 @@ export class Drive implements OnInit, AfterViewInit {
   readonly document = inject(DOCUMENT);
   readonly dialog = inject(Dialog);
 
+  private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly router = inject(Router);
   private readonly downloadAbortController = new AbortController();
   private readonly _downloadEntryIds = signal<ReadonlySet<string>>(new Set());
@@ -338,6 +344,11 @@ export class Drive implements OnInit, AfterViewInit {
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = 'copy';
     }
+
+    if (!this._isDragOver()) {
+      this.dragDepth = Math.max(1, this.dragDepth);
+      this._isDragOver.set(true);
+    }
   }
 
   onDragLeave(event: DragEvent): void {
@@ -346,6 +357,16 @@ export class Drive implements OnInit, AfterViewInit {
     }
 
     event.preventDefault();
+
+    const relatedTarget = event.relatedTarget;
+    if (
+      relatedTarget === null ||
+      (relatedTarget instanceof Node && !this.hostElement.contains(relatedTarget))
+    ) {
+      this.resetDragState();
+      return;
+    }
+
     this.dragDepth = Math.max(0, this.dragDepth - 1);
     if (this.dragDepth === 0) {
       this._isDragOver.set(false);
@@ -358,8 +379,7 @@ export class Drive implements OnInit, AfterViewInit {
     }
 
     event.preventDefault();
-    this.dragDepth = 0;
-    this._isDragOver.set(false);
+    this.resetDragState();
     this._dropError.set(null);
 
     const extracted = extractDropItems(event.dataTransfer);
@@ -369,6 +389,11 @@ export class Drive implements OnInit, AfterViewInit {
 
     const targetParentId = this.store.parentId();
     void this.processDroppedItems(extracted, targetParentId);
+  }
+
+  resetDragState(): void {
+    this.dragDepth = 0;
+    this._isDragOver.set(false);
   }
 
   private async processDroppedItems(
@@ -409,7 +434,6 @@ export class Drive implements OnInit, AfterViewInit {
   }
 
   private hasDraggedFiles(event: DragEvent): boolean {
-    const types = event.dataTransfer?.types;
-    return types !== undefined && Array.from(types).includes('Files');
+    return hasDraggedFiles(event.dataTransfer);
   }
 }

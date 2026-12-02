@@ -41,6 +41,7 @@ export type DropFileSystemDirectoryEntry = DropFileSystemEntry & {
 export type ExtractedDropItems = {
   readonly entries: readonly DropFileSystemEntry[];
   readonly fallbackFiles: readonly File[];
+  readonly entryFallbacks?: ReadonlyMap<DropFileSystemEntry, File>;
 };
 
 type MutableBatch = {
@@ -49,7 +50,24 @@ type MutableBatch = {
   files: FolderUploadFile[];
 };
 
-const MAX_FOLDER_SCAN_DEPTH = 65;
+const MAX_FOLDER_SCAN_DEPTH = 64;
+
+export function hasDraggedFiles(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer) {
+    return false;
+  }
+
+  const types = Array.from(dataTransfer.types ?? []);
+  if (types.includes('Files') || types.includes('application/x-moz-file')) {
+    return true;
+  }
+
+  if ((dataTransfer.files?.length ?? 0) > 0) {
+    return true;
+  }
+
+  return Array.from(dataTransfer.items ?? []).some((item) => item.kind === 'file');
+}
 
 export function scanDirectoryInputFiles(files: readonly File[]): FolderUploadBatch[] {
   const batchesByRoot = new Map<string, MutableBatch>();
@@ -112,27 +130,42 @@ export function extractDropItems(dataTransfer: DataTransfer | null): ExtractedDr
   if (dataTransfer.items && dataTransfer.items.length > 0) {
     const entries: DropFileSystemEntry[] = [];
     const fallbackFiles: File[] = [];
+    const entryFallbacks = new Map<DropFileSystemEntry, File>();
 
     for (const item of Array.from(dataTransfer.items)) {
       if (item.kind !== 'file') {
         continue;
       }
 
+      const fallbackFile = readItemAsFile(item);
+
       if (typeof item.webkitGetAsEntry === 'function') {
-        const entry = item.webkitGetAsEntry() as DropFileSystemEntry | null;
+        let entry: DropFileSystemEntry | null = null;
+        try {
+          entry = item.webkitGetAsEntry() as DropFileSystemEntry | null;
+        } catch {
+          entry = null;
+        }
+
         if (entry !== null) {
           entries.push(entry);
+          if (entry.isFile && fallbackFile !== null) {
+            entryFallbacks.set(entry, fallbackFile);
+          }
           continue;
         }
       }
 
-      const file = item.getAsFile();
-      if (file !== null) {
-        fallbackFiles.push(file);
+      if (fallbackFile !== null) {
+        fallbackFiles.push(fallbackFile);
       }
     }
 
-    return { entries, fallbackFiles };
+    if (entries.length > 0 || fallbackFiles.length > 0) {
+      return entryFallbacks.size > 0
+        ? { entries, fallbackFiles, entryFallbacks }
+        : { entries, fallbackFiles };
+    }
   }
 
   return {
@@ -149,8 +182,23 @@ export async function scanDroppedEntries(
 
   for (const entry of extracted.entries) {
     if (isFileEntry(entry)) {
-      const file = await readFileEntry(entry);
-      looseFiles.push(file);
+      try {
+        const file = await readFileEntry(entry);
+        looseFiles.push(file);
+      } catch {
+        const fallbackFile = extracted.entryFallbacks?.get(entry);
+        if (fallbackFile) {
+          looseFiles.push(fallbackFile);
+        }
+      }
+      continue;
+    }
+
+    if (entry.isFile) {
+      const fallbackFile = extracted.entryFallbacks?.get(entry);
+      if (fallbackFile) {
+        looseFiles.push(fallbackFile);
+      }
       continue;
     }
 
@@ -179,7 +227,7 @@ async function walkDirectoryEntry(
   files: FolderUploadFile[],
   depth: number,
 ): Promise<void> {
-  if (depth >= MAX_FOLDER_SCAN_DEPTH) {
+  if (depth > MAX_FOLDER_SCAN_DEPTH) {
     return;
   }
 
@@ -187,17 +235,21 @@ async function walkDirectoryEntry(
 
   for (const child of children) {
     if (isFileEntry(child)) {
-      const file = await readFileEntry(child);
-      const fileName = file.name.trim() || child.name.trim() || file.name;
-      files.push({
-        file,
-        folderPath: currentFolderPath,
-        relativePath: `${currentFolderPath}/${fileName}`,
-      });
+      try {
+        const file = await readFileEntry(child);
+        const fileName = file.name.trim() || child.name.trim() || file.name;
+        files.push({
+          file,
+          folderPath: currentFolderPath,
+          relativePath: `${currentFolderPath}/${fileName}`,
+        });
+      } catch {
+        // Skip unreadable individual entries so the rest of the drop can proceed.
+      }
       continue;
     }
 
-    if (isDirectoryEntry(child)) {
+    if (isDirectoryEntry(child) && depth < MAX_FOLDER_SCAN_DEPTH) {
       const childName = child.name.trim() || child.name;
       const childPath = `${currentFolderPath}/${childName}`;
       folderPaths.add(childPath);
@@ -209,19 +261,41 @@ async function walkDirectoryEntry(
 async function readAllDirectoryEntries(
   directoryEntry: DropFileSystemDirectoryEntry,
 ): Promise<DropFileSystemEntry[]> {
-  const reader = directoryEntry.createReader();
+  let reader: DropFileSystemDirectoryReader;
+  try {
+    reader = directoryEntry.createReader();
+  } catch {
+    return [];
+  }
+
   const collected: DropFileSystemEntry[] = [];
 
   for (;;) {
-    const batch = await readNextDirectoryBatch(reader);
-    if (batch.length === 0) {
+    try {
+      const batch = await readNextDirectoryBatch(reader);
+      if (batch.length === 0) {
+        break;
+      }
+
+      collected.push(...batch);
+    } catch {
       break;
     }
-
-    collected.push(...batch);
   }
 
   return collected;
+}
+
+function readItemAsFile(item: DataTransferItem): File | null {
+  if (typeof item.getAsFile !== 'function') {
+    return null;
+  }
+
+  try {
+    return item.getAsFile();
+  } catch {
+    return null;
+  }
 }
 
 function readNextDirectoryBatch(
@@ -245,11 +319,14 @@ function readFileEntry(fileEntry: DropFileSystemFileEntry): Promise<File> {
 }
 
 function isFileEntry(entry: DropFileSystemEntry): entry is DropFileSystemFileEntry {
-  return entry.isFile;
+  return entry.isFile && typeof (entry as Partial<DropFileSystemFileEntry>).file === 'function';
 }
 
 function isDirectoryEntry(entry: DropFileSystemEntry): entry is DropFileSystemDirectoryEntry {
-  return entry.isDirectory;
+  return (
+    entry.isDirectory &&
+    typeof (entry as Partial<DropFileSystemDirectoryEntry>).createReader === 'function'
+  );
 }
 
 function sortFolderPathsByDepth(paths: Iterable<string>): string[] {
