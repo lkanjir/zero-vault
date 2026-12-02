@@ -1,110 +1,258 @@
-<section class="mx-auto flex h-full min-h-0 w-full flex-col md:w-4/5 xl:w-[70%]">
-  @if (downloadError()) {
-    <p class="mb-4 px-4 text-sm text-danger">{{ downloadError() }}</p>
+<section class="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col px-4 pb-4 sm:px-6">
+  <header class="mb-5 flex shrink-0 flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-2xl font-semibold tracking-tight text-foreground">Dijeljeno sa mnom</h1>
+
+        @if (!store.loading() && !store.error() && summaryCountLabel(); as countLabel) {
+          <span
+            class="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-foreground-muted"
+          >
+            {{ countLabel }}
+          </span>
+        }
+      </div>
+
+      <p class="mt-1 text-sm text-foreground-muted">
+        Datoteke koje su drugi korisnici podijelili s vama
+      </p>
+    </div>
+
+    <button
+      type="button"
+      (click)="refresh()"
+      [disabled]="store.loading()"
+      class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <app-icon [name]="'refresh-cw'" [size]="15" />
+      <span>Osvježi</span>
+    </button>
+  </header>
+
+  @if (downloadError(); as error) {
+    <div
+      role="alert"
+      class="mb-4 flex shrink-0 items-center justify-between gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm text-danger"
+    >
+      <span>{{ error }}</span>
+
+      <button
+        type="button"
+        (click)="dismissDownloadError()"
+        aria-label="Zatvori obavijest o grešci"
+        class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-danger transition-colors hover:bg-danger/15"
+      >
+        <app-icon [name]="'x'" [size]="16" />
+      </button>
+    </div>
   }
+
   @if (downloadFileIds().size > 0) {
-    <p class="mb-4 px-4 text-sm text-foreground-muted">Pripremanje preuzimanja...</p>
+    <div
+      role="status"
+      class="mb-4 flex shrink-0 items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm text-foreground-muted"
+    >
+      <app-icon [name]="'download'" [size]="16" class="text-primary" />
+      <span>Pripremanje preuzimanja...</span>
+    </div>
   }
 
   <div
-    class="grid h-8 shrink-0 grid-cols-[minmax(10rem,1fr)_10rem] items-center border-b border-border text-sm text-foreground-muted sm:grid-cols-[minmax(10rem,1fr)_minmax(0,12rem)_10rem] md:grid-cols-[minmax(10rem,1fr)_12rem_10rem] lg:grid-cols-[minmax(10rem,1fr)_12rem_10rem_11rem] xl:grid-cols-[minmax(10rem,1fr)_12rem_10rem_7rem_11rem]"
+    class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface/40"
   >
-    <div class="min-w-0 truncate px-4 font-medium">Naziv</div>
-    <div class="hidden min-w-0 truncate px-4 font-medium sm:block">Vlasnik</div>
-    <div class="min-w-0 truncate px-4 font-medium">Pristup</div>
-    <div class="hidden px-4 font-medium whitespace-nowrap xl:block">Veličina</div>
-    <div class="hidden px-4 text-right font-medium whitespace-nowrap lg:block">Datum promjene</div>
-  </div>
-
-  <div class="relative min-h-0 flex-1">
-    <cdk-virtual-scroll-viewport
-      [itemSize]="48"
-      [minBufferPx]="240"
-      [maxBufferPx]="480"
-      class="h-full w-full"
-    >
+    @if (store.files().length > 0) {
       <div
-        *cdkVirtualFor="let file of store.files(); trackBy: trackFile"
-        class="grid h-12 grid-cols-[minmax(10rem,1fr)_10rem] items-center hover:bg-surface-hover sm:grid-cols-[minmax(10rem,1fr)_minmax(0,12rem)_10rem] md:grid-cols-[minmax(10rem,1fr)_12rem_10rem] lg:grid-cols-[minmax(10rem,1fr)_12rem_10rem_11rem] xl:grid-cols-[minmax(10rem,1fr)_12rem_10rem_7rem_11rem]"
-        [cdkContextMenuTriggerFor]="fileMenu"
-        (cdkContextMenuOpened)="contextMenuFile.set(file)"
+        class="hidden shrink-0 grid-cols-[minmax(14rem,1.8fr)_minmax(11rem,1.2fr)_8rem_10.5rem_minmax(11.5rem,auto)] items-center gap-4 border-b border-border bg-surface px-5 py-2.5 text-xs font-medium tracking-wide text-foreground-muted uppercase lg:grid"
       >
-        <div class="flex min-w-0 items-center gap-3 px-4 py-2">
-          <app-icon [name]="'file-text'" />
-          <span class="min-w-0 flex-1 truncate text-lg">{{ file.name }}</span>
-        </div>
-
-        <div class="hidden min-w-0 px-4 py-1 sm:block">
-          <div class="truncate">{{ file.owner.firstName }} {{ file.owner.lastName }}</div>
-          <div class="truncate text-xs text-foreground-muted">
-            {{ file.owner.email }}
-          </div>
-        </div>
-
-        <div class="min-w-0 px-4 py-1">
-          <div class="truncate">
-            @switch (file.access.accessLevel) {
-              @case ('viewer') {
-                Pregled
-              }
-              @case ('editor') {
-                Uređivanje
-              }
-              @case ('owner') {
-                Vlasnik
-              }
-            }
-          </div>
-
-          <div class="truncate text-xs text-foreground-muted">
-            @if (file.expiresAt; as expiresAt) {
-              Do {{ expiresAt | date: 'dd.MM.yyyy HH:mm' }}
-            } @else {
-              Bez isteka
-            }
-          </div>
-        </div>
-
-        <div class="hidden px-4 py-2 text-lg whitespace-nowrap xl:block">
-          {{ file.sizeBytes | fileSize }}
-        </div>
-
-        <div class="hidden px-4 py-2 text-right text-lg whitespace-nowrap lg:block">
-          {{ file.updatedAt | date: 'dd.MM.yyyy HH:mm' }}
-        </div>
+        <div>Datoteka</div>
+        <div>Vlasnik</div>
+        <div>Moja ovlast</div>
+        <div>Istek pristupa</div>
+        <div class="text-right">Akcije</div>
       </div>
-    </cdk-virtual-scroll-viewport>
 
-    @if (store.files().length === 0) {
       <div
-        class="absolute inset-0 flex items-center justify-center bg-background px-4 text-center text-foreground-muted"
+        (scroll)="onListScroll($event)"
+        class="min-h-0 flex-1 divide-y divide-border/80 overflow-y-auto"
       >
-        @if (store.loading()) {
-          <span>Učitavanje</span>
-        } @else if (store.error()) {
-          <div>
-            <p class="text-danger">{{ store.error() }}</p>
-            <button type="button" (click)="retry()" class="mt-3 text-primary">
+        @for (file of store.files(); track file.id) {
+          <article
+            [cdkContextMenuTriggerFor]="fileMenu"
+            (cdkContextMenuOpened)="contextMenuFile.set(file)"
+            class="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover/70 sm:px-5 lg:grid lg:grid-cols-[minmax(14rem,1.8fr)_minmax(11rem,1.2fr)_8rem_10.5rem_minmax(11.5rem,auto)] lg:items-center lg:gap-4"
+          >
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-hover text-foreground-muted"
+              >
+                <app-icon [name]="'file-text'" [size]="18" />
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <div class="truncate font-medium text-foreground" [title]="file.name">
+                  {{ file.name }}
+                </div>
+                <div class="mt-0.5 truncate text-xs text-foreground-muted">
+                  {{ file.sizeBytes | fileSize }} · {{ file.updatedAt | date: 'dd.MM.yyyy HH:mm' }}
+                </div>
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <div class="truncate text-sm font-medium text-foreground">
+                {{ file.owner.firstName }} {{ file.owner.lastName }}
+              </div>
+              <div class="truncate text-xs text-foreground-muted" [title]="file.owner.email">
+                {{ file.owner.email }}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 lg:block">
+              @switch (file.access.accessLevel) {
+                @case ('viewer') {
+                  <span
+                    class="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-1 text-xs font-medium text-foreground"
+                  >
+                    <app-icon [name]="'eye'" [size]="13" />
+                    <span>Pregled</span>
+                  </span>
+                }
+                @case ('editor') {
+                  <span
+                    class="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent"
+                  >
+                    <app-icon [name]="'pencil'" [size]="13" />
+                    <span>Uređivanje</span>
+                  </span>
+                }
+                @case ('owner') {
+                  <span
+                    class="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground-muted"
+                  >
+                    <span>Vlasnik</span>
+                  </span>
+                }
+              }
+
+              <span
+                class="inline-flex items-center gap-1.5 text-xs text-foreground-muted lg:hidden"
+              >
+                @if (file.expiresAt; as expiresAt) {
+                  <app-icon [name]="'clock'" [size]="13" />
+                  <span>Do {{ expiresAt | date: 'dd.MM.yyyy HH:mm' }}</span>
+                } @else {
+                  <span>Bez isteka</span>
+                }
+              </span>
+            </div>
+
+            <div class="hidden min-w-0 items-center gap-1.5 text-sm text-foreground-muted lg:flex">
+              @if (file.expiresAt; as expiresAt) {
+                <app-icon [name]="'clock'" [size]="14" class="shrink-0 text-foreground-muted" />
+                <span class="truncate">Do {{ expiresAt | date: 'dd.MM.yyyy HH:mm' }}</span>
+              } @else {
+                <span class="truncate">Bez isteka</span>
+              }
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 lg:justify-end">
+              @if (file.access.capabilities.download) {
+                <button
+                  type="button"
+                  (click)="download(file)"
+                  [disabled]="isDownloading(file.id)"
+                  [attr.aria-label]="'Preuzmi ' + file.name"
+                  class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <app-icon [name]="'download'" [size]="14" />
+                  <span>{{ isDownloading(file.id) ? 'Priprema...' : 'Preuzmi' }}</span>
+                </button>
+              }
+
+              @if (file.access.capabilities.rename) {
+                <button
+                  type="button"
+                  (click)="rename(file)"
+                  title="Preimenuj"
+                  [attr.aria-label]="'Preimenuj ' + file.name"
+                  class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <app-icon [name]="'square-pen'" [size]="14" />
+                  <span class="lg:hidden xl:inline">Preimenuj</span>
+                </button>
+              }
+
+              @if (file.access.capabilities.replaceContent) {
+                <button
+                  type="button"
+                  (click)="replaceContent(file)"
+                  title="Zamijeni sadržaj"
+                  [attr.aria-label]="'Zamijeni sadržaj datoteke ' + file.name"
+                  class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <app-icon [name]="'upload'" [size]="14" />
+                  <span class="lg:hidden xl:inline">Zamijeni</span>
+                </button>
+              }
+            </div>
+          </article>
+        }
+
+        @if (store.loadingMore()) {
+          <div class="px-4 py-4 text-center text-sm text-foreground-muted">
+            Učitavanje dodatnih datoteka…
+          </div>
+        } @else if (store.loadingMoreError()) {
+          <div class="px-4 py-4 text-center text-sm">
+            <p class="text-danger">{{ store.loadingMoreError() }}</p>
+            <button
+              type="button"
+              (click)="retryLoadMore()"
+              class="mt-2 cursor-pointer font-medium text-primary hover:underline"
+            >
               Pokušaj ponovno
             </button>
           </div>
+        } @else if (store.hasMore()) {
+          <div class="flex justify-center py-3">
+            <button
+              type="button"
+              (click)="loadMore()"
+              class="inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+            >
+              Učitaj još
+            </button>
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+        @if (store.loading()) {
+          <p class="text-sm text-foreground-muted">Učitavanje dijeljenih datoteka…</p>
+        } @else if (store.error()) {
+          <p class="text-sm text-danger">{{ store.error() }}</p>
+          <button
+            type="button"
+            (click)="retry()"
+            class="mt-4 inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
+          >
+            <app-icon [name]="'refresh-cw'" [size]="15" />
+            <span>Pokušaj ponovno</span>
+          </button>
         } @else {
-          Nema dijeljenih datoteka
+          <div
+            class="mb-3 flex size-12 items-center justify-center rounded-full border border-border bg-surface text-foreground-muted"
+          >
+            <app-icon [name]="'users'" [size]="22" />
+          </div>
+          <h2 class="text-base font-semibold text-foreground">Nema dijeljenih datoteka</h2>
+          <p class="mt-1 max-w-sm text-sm text-foreground-muted">
+            Kada drugi korisnici podijele datoteku s vama, pojavit će se na ovom popisu.
+          </p>
         }
       </div>
     }
   </div>
-
-  @if (store.loadingMore()) {
-    <p class="px-4 py-4 text-center text-sm text-foreground-muted">Učitavanje dodatnih datoteka…</p>
-  } @else if (store.loadingMoreError()) {
-    <div class="px-4 py-4 text-center text-sm">
-      <p class="text-danger">{{ store.loadingMoreError() }}</p>
-      <button type="button" (click)="retryLoadMore()" class="mt-2 text-primary">
-        Pokušaj ponovno
-      </button>
-    </div>
-  }
 </section>
 
 <ng-template #fileMenu>
@@ -112,7 +260,7 @@
     <div
       cdkMenu
       cdkTargetMenuAim
-      class="min-w-40 overflow-hidden rounded-md border border-border bg-surface shadow-xl"
+      class="min-w-44 overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-xl"
     >
       @if (file.access.capabilities.download) {
         <button
@@ -120,20 +268,21 @@
           cdkMenuItem
           (cdkMenuItemTriggered)="download(file)"
           [disabled]="isDownloading(file.id)"
-          class="flex h-10 w-full items-center gap-2 px-3 text-sm hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex h-9 w-full items-center gap-2.5 px-3 text-sm text-foreground hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <app-icon [name]="'download'" [size]="16" />
+          <app-icon [name]="'download'" [size]="15" />
           <span>Preuzmi</span>
         </button>
       }
+
       @if (file.access.capabilities.rename) {
         <button
           type="button"
           cdkMenuItem
           (cdkMenuItemTriggered)="rename(file)"
-          class="flex h-10 w-full items-center gap-2 px-3 text-sm hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex h-9 w-full items-center gap-2.5 px-3 text-sm text-foreground hover:bg-surface-hover"
         >
-          <app-icon [name]="'square-pen'" [size]="16" />
+          <app-icon [name]="'square-pen'" [size]="15" />
           <span>Preimenuj</span>
         </button>
       }
@@ -143,9 +292,9 @@
           type="button"
           cdkMenuItem
           (cdkMenuItemTriggered)="replaceContent(file)"
-          class="flex h-10 w-full items-center gap-2 px-3 text-sm hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex h-9 w-full items-center gap-2.5 px-3 text-sm text-foreground hover:bg-surface-hover"
         >
-          <app-icon [name]="'cloud'" [size]="16" />
+          <app-icon [name]="'upload'" [size]="15" />
           <span>Zamijeni sadržaj</span>
         </button>
       }

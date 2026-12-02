@@ -3,6 +3,7 @@ export const appIconNames = [
   'plus',
   'cloud',
   'user',
+  'users',
   'share-2',
   'panel-left',
   'panel-left-close',
@@ -20,6 +21,12 @@ export const appIconNames = [
   'log-out',
   'chevron-down',
   'gallery-vertical-end',
+  'eye',
+  'clock',
+  'upload',
+  'refresh-cw',
+  'user-plus',
+  'arrow-left',
 ] as const;
 
 export type AppIconName = (typeof appIconNames)[number];

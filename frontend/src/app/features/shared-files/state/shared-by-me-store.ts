@@ -1,7 +1,7 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { SharingApi } from '../../../data-access/sharing/sharing-api';
 import { SharedByMeFile } from '../../../data-access/sharing/sharing-models';
-import { finalize } from 'rxjs';
+import { finalize, Subscription } from 'rxjs';
 import { apiErrorMessage, toApiError } from '../../../shared/api-error';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
@@ -28,12 +28,24 @@ export class SharedByMeStore {
   readonly loadingMore = this._loadingMore.asReadonly();
   readonly loadingMoreError = this._loadingMoreError.asReadonly();
 
-  load(): void {
-    if (this._loading()) {
-      return;
-    }
+  private loadSubscription?: Subscription;
+  private loadMoreSubscription?: Subscription;
 
-    this._files.set([]);
+  load(): void {
+    this.fetchFirstPage(true);
+  }
+
+  refresh(): void {
+    this.fetchFirstPage(false);
+  }
+
+  private fetchFirstPage(clearExisting: boolean): void {
+    this.loadSubscription?.unsubscribe();
+    this.loadMoreSubscription?.unsubscribe();
+
+    if (clearExisting) {
+      this._files.set([]);
+    }
     this._error.set(null);
     this._nextCursor.set(null);
     this._hasMore.set(false);
@@ -41,7 +53,7 @@ export class SharedByMeStore {
     this._loadingMore.set(false);
     this._loadingMoreError.set(null);
 
-    this.sharingApi
+    this.loadSubscription = this.sharingApi
       .getSharedByMeFiles({ cursor: null, limit: SHARED_FILE_PAGE_SIZE })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -79,7 +91,7 @@ export class SharedByMeStore {
     this._loadingMore.set(true);
     this._loadingMoreError.set(null);
 
-    this.sharingApi
+    this.loadMoreSubscription = this.sharingApi
       .getSharedByMeFiles({ cursor, limit: SHARED_FILE_PAGE_SIZE })
       .pipe(
         takeUntilDestroyed(this.destroyRef),

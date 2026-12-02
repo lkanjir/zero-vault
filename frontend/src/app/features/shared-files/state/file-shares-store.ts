@@ -144,4 +144,17 @@ export class FileSharesStore {
   removeShare(shareId: string): void {
     this._shares.update((shares) => shares.filter((share) => share.shareId !== shareId));
   }
+
+  clear(): void {
+    this.loadSubscription?.unsubscribe();
+    this.loadMoreSubscription?.unsubscribe();
+    this._fileId.set(null);
+    this._shares.set([]);
+    this._loading.set(false);
+    this._error.set(null);
+    this._nextCursor.set(null);
+    this._hasMore.set(false);
+    this._loadingMore.set(false);
+    this._loadingMoreError.set(null);
+  }
 }

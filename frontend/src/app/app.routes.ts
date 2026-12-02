@@ -12,11 +12,31 @@ export const routes: Routes = [
         children: DriveRoutes,
       },
       {
-        path: 'share',
-        loadChildren: () =>
-          import('./features/shared-files/shared-files.routes').then(
-            (module) => module.SharedFilesRoutes,
+        path: 'shared-with-me',
+        loadComponent: () =>
+          import('./features/shared-files/shared-with-me-files').then(
+            (module) => module.SharedWithMeFiles,
           ),
+      },
+      {
+        path: 'shared-by-me',
+        loadComponent: () =>
+          import('./features/shared-files/shared-by-me-files').then(
+            (module) => module.SharedByMeFiles,
+          ),
+      },
+      {
+        path: 'share/with-me',
+        redirectTo: 'shared-with-me',
+      },
+      {
+        path: 'share/by-me',
+        redirectTo: 'shared-by-me',
+      },
+      {
+        path: 'share',
+        pathMatch: 'full',
+        redirectTo: 'shared-with-me',
       },
       {
         path: 'audit',

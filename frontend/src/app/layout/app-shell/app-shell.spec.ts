@@ -18,6 +18,7 @@ import {
   LucideShare2,
   LucideTrash2,
   LucideUser,
+  LucideUsers,
   LucideX,
   provideLucideIcons,
 } from '@lucide/angular';
@@ -81,6 +82,7 @@ describe('AppShell folder upload selection', () => {
           LucideShare2,
           LucideTrash2,
           LucideUser,
+          LucideUsers,
           LucideX,
         ),
         { provide: DriveStore, useValue: driveStoreMock },
@@ -133,5 +135,26 @@ describe('AppShell folder upload selection', () => {
       'folder-root-1',
     );
     expect(driveStoreMock.reloadIfCurrent).toHaveBeenCalledExactlyOnceWith('folder-root-1');
+  });
+
+  it('renders dedicated top-level sharing links and a button for transfers in the sidebar', () => {
+    const fixture = TestBed.createComponent(AppShell);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const links = Array.from(el.querySelectorAll('app-sidebar nav a'));
+    const hrefs = links.map((link) => link.getAttribute('href'));
+
+    expect(hrefs).toContain('/shared-with-me');
+    expect(hrefs).toContain('/shared-by-me');
+    expect(hrefs).not.toContain('/share');
+
+    const transfersButton = Array.from(
+      el.querySelectorAll<HTMLButtonElement>('app-sidebar nav button'),
+    ).find((button) => button.textContent?.includes('Aktivni prijenosi'));
+    expect(transfersButton).toBeTruthy();
+
+    transfersButton?.click();
+    expect(transferStoreMock.togglePanel).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,16 +1,43 @@
-<a
-  [routerLink]="link()"
-  class="grid h-12 shrink-0 grid-cols-[4rem_minmax(0,1fr)] items-center rounded-md hover:bg-surface-hover"
->
-  <div class="flex items-center justify-center">
-    <div class="relative flex">
-      <app-icon [name]="iconName()" />
-      @if (badgeCount() > 0) {
-        <span
-          class="absolute -top-1 -right-1 size-2.5 rounded-full bg-danger ring-2 ring-surface"
-        ></span>
-      }
+@if (link(); as itemLink) {
+  <a
+    [routerLink]="itemLink"
+    routerLinkActive="bg-surface-hover text-foreground"
+    #rla="routerLinkActive"
+    [attr.aria-current]="rla.isActive ? 'page' : null"
+    [attr.title]="sidebarOpen() ? null : text()"
+    [attr.aria-label]="sidebarOpen() ? null : text()"
+    class="grid h-12 shrink-0 grid-cols-[4rem_minmax(0,1fr)] items-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+  >
+    <div class="flex items-center justify-center">
+      <div class="relative flex">
+        <app-icon [name]="iconName()" />
+        @if (badgeCount() > 0) {
+          <span
+            class="absolute -top-1 -right-1 size-2.5 rounded-full bg-danger ring-2 ring-surface"
+          ></span>
+        }
+      </div>
     </div>
-  </div>
-  <span class="truncate text-lg font-semibold">{{ text() }}</span>
-</a>
+    <span class="truncate pr-3 text-base font-semibold">{{ text() }}</span>
+  </a>
+} @else {
+  <button
+    type="button"
+    (click)="actionTriggered.emit()"
+    [attr.title]="sidebarOpen() ? null : text()"
+    [attr.aria-label]="sidebarOpen() ? null : text()"
+    class="grid h-12 w-full shrink-0 cursor-pointer grid-cols-[4rem_minmax(0,1fr)] items-center rounded-md text-left text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+  >
+    <div class="flex items-center justify-center">
+      <div class="relative flex">
+        <app-icon [name]="iconName()" />
+        @if (badgeCount() > 0) {
+          <span
+            class="absolute -top-1 -right-1 size-2.5 rounded-full bg-danger ring-2 ring-surface"
+          ></span>
+        }
+      </div>
+    </div>
+    <span class="truncate pr-3 text-base font-semibold">{{ text() }}</span>
+  </button>
+}
